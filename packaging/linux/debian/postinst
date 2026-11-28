@@ -2,6 +2,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -e
 
+# Up to 0.1.1 the service was a separate "usbnexus" package. This package
+# replaces it, which leaves it in the "config-files" state together with its
+# old postrm, and purging that leftover would delete /var/lib/usbnexus: the
+# keys and paired computers this package now uses. Make that purge harmless.
+old_postrm=/var/lib/dpkg/info/usbnexus.postrm
+if [ -f "$old_postrm" ] &&
+    [ "$(dpkg-query -W -f='${db:Status-Status}' usbnexus 2>/dev/null)" = "config-files" ]; then
+    printf '#!/bin/sh\n# Neutralised by usb-nexus: /var/lib/usbnexus belongs to it now.\nexit 0\n' >"$old_postrm"
+fi
+
 # Group whose members may control the service from the desktop app.
 if command -v systemd-sysusers >/dev/null 2>&1; then
     systemd-sysusers usbnexus.conf || true

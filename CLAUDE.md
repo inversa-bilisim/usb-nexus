@@ -30,7 +30,7 @@ installers. The GitHub repository is `inversa-bilisim/usb-nexus` (moved from
 | `crates/usbnexus-i18n` | Fluent translations, `t!` macro, templates for the UIs |
 | `crates/usbnexus-cli` | `usbnexus` binary (CLI, daemon, Windows service) |
 | `apps/desktop` | Tauri 2 app; `ui/` is plain HTML/CSS/JS shared with the web UI (`web.js` = browser shim) |
-| `packaging/{linux,windows,macos}` | systemd/sysusers + deb/rpm scripts; NSIS hooks + VBoxUSB drivers; launchd + pkg |
+| `packaging/{linux,windows,macos}` | systemd/sysusers + deb/rpm scripts (one `.deb` from `linux/tauri.bundle.json`, two `.rpm`); NSIS hooks + VBoxUSB drivers; launchd + pkg |
 | `.github/workflows` | `ci.yml` (fmt, clippy -D warnings, tests on Linux/Windows/macOS), `release.yml` (packages on `v*` tags) |
 
 Windows client needs usbip-win2 ≥ 0.9.7.6 (`attach --once`); its installer is
@@ -203,7 +203,8 @@ node --check apps/desktop/ui/app.js apps/desktop/ui/web.js
   brings the window back on a second launch, `tauri-plugin-autostart`
   (`--hidden` argument starts in the tray; window `visible: false` until
   setup) behind the Settings card `startupCard()` (`autostart_get/set`,
-  app only). Linux packages recommend libayatana-appindicator.
+  app only). The .deb depends on libayatana-appindicator3-1 (added by
+  Tauri); the RPM recommends libayatana-appindicator-gtk3.
 
 ### Hotplug robustness (2026-09-27, after the first Windows hotplug test)
 - Symptom: after moving a shared stick to another port the client
@@ -228,6 +229,31 @@ node --check apps/desktop/ui/app.js apps/desktop/ui/web.js
   config `log_level`, `StatusView::log_level`); the binary installs a
   reloadable `EnvFilter` (`init_logging`, `LOG_RELOAD`) and the daemon
   calls the `LogHook`, so the level changes at once and survives restarts.
+
+### One Linux .deb (owner, 2026-11-28)
+- The Debian/Ubuntu package is a single `.deb` built by `cargo tauri build`
+  with `packaging/linux/tauri.bundle.json`: `deb.files` takes in
+  `target/release/usbnexus` (build `usbnexus-cli` first), the systemd unit,
+  sysusers file, README and copyright; the maintainer scripts are
+  `packaging/linux/debian/*`. Reason: users installed only the desktop
+  `.deb` (which depended on the separate `usbnexus` package, found in no
+  repository) and got a dependency error. `cargo-deb` is no longer used.
+- `Conflicts`/`Replaces: usbnexus` let it replace the 0.1.1 pair in place;
+  the old `prerm` stops the service before the new `postinst` restarts it,
+  `/var/lib/usbnexus` is kept (only `purge` removes it). The replaced
+  `usbnexus` stays in the `rc` state with its old `postrm`, whose purge
+  would `rm -rf /var/lib/usbnexus` (seen in a Debian 12 test): `postinst`
+  overwrites that leftover script with a no-op. The other way round,
+  `postrm purge` keeps the directory while a reinstalled 0.1.1
+  `usbnexus` is installed. Keep both until 0.1.1 installations are gone.
+- Headless Debian servers have no package without GTK/WebKit any more;
+  the README points them to the manual installation.
+- `libc6 (>= 2.34)` is declared by hand (Tauri does not compute it): keep
+  building on Ubuntu 22.04 (glibc 2.35), or raise it. Debian 11 is not
+  supported (glibc 2.31, no WebKitGTK 4.1).
+- RPM stays two packages (`cargo generate-rpm` + Tauri). Merging it needs
+  care: RPM erases an obsoleted package after the new one's `%post`, so the
+  old `%preun` would disable the freshly started service.
 
 ### Releases
 - `CHANGELOG.md` holds one section per version (English, `---`, Turkish);

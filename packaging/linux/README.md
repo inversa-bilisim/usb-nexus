@@ -4,16 +4,40 @@
 
 ## Packages
 
+**Debian/Ubuntu: one package.** `USB.Nexus_*_amd64.deb` (package name `usb-nexus`) holds the
+desktop app (`usbnexus-desktop`), `/usr/bin/usbnexus`, the systemd service and the `usbnexus` group.
+It needs Debian 12 or Ubuntu 22.04 or newer (glibc 2.34, WebKitGTK 4.1). It can be opened with
+the desktop's software installer, or:
+
+```sh
+sudo apt install ./USB?Nexus_*_amd64.deb
+```
+
+The `./` matters: without it `apt` looks for the name in the repositories. (GitHub serves the file
+as `USB.Nexus_…`, a local build names it `USB Nexus_…`; `?` matches both.) If an earlier attempt
+left a half-installed package behind (apt says "Unmet dependencies"), add `-f`:
+`sudo apt install -f ./USB?Nexus_*_amd64.deb`.
+
+Up to 0.1.1 there were two packages (`usbnexus` and `usb-nexus`); the single package replaces both,
+and installing it over them keeps the settings, keys and paired computers. Upgrade those with
+`apt install` as above: plain `dpkg -i` refuses ("cannot proceed with removal of usbnexus"), unless
+given `--auto-deconfigure`.
+
+The package also pulls in GTK and WebKitGTK. On a headless server that should run only the service,
+install the binary and the service by hand instead (see [Manual installation](#manual-installation-without-packages)).
+
+**Fedora/RHEL/openSUSE: two packages**, installed together:
+
 | Package | Contents |
 |---|---|
 | `usbnexus` | `/usr/bin/usbnexus`, the systemd service, the `usbnexus` group. Enough on its own for headless servers. |
 | `usb-nexus` | Desktop app (`usbnexus-desktop`); depends on `usbnexus`. |
 
-Installing enables and starts the service:
-
 ```sh
-sudo apt install ./usbnexus_*.deb ./usb-nexus_*.deb      # or: sudo dnf install ./usbnexus-*.rpm ./USB*.rpm
+sudo dnf install ./usbnexus-*.rpm ./USB*.rpm
 ```
+
+With either format, installing enables and starts the service.
 
 - **User access:** the desktop app can control the service only for members of the `usbnexus`
   group. When a user lacks it, the app shows an **"Allow this user"** button (asks for the
@@ -28,15 +52,18 @@ sudo apt install ./usbnexus_*.deb ./usb-nexus_*.deb      # or: sudo dnf install 
 ## Building the packages
 
 ```sh
-cargo install cargo-deb cargo-generate-rpm --locked
+cargo install cargo-generate-rpm --locked
 cargo install tauri-cli --version "^2" --locked
 
-cargo build --release -p usbnexus-cli
-cargo deb -p usbnexus-cli --no-build                 # target/debian/usbnexus_*.deb
+cargo build --release -p usbnexus-cli                # first: the .deb takes this binary in
 cargo generate-rpm -p crates/usbnexus-cli            # target/generate-rpm/usbnexus-*.rpm
 (cd apps/desktop/src-tauri && cargo tauri build --config ../../../packaging/linux/tauri.bundle.json)
                                                      # target/release/bundle/{deb,rpm}/
 ```
+
+The single `.deb` is described in `tauri.bundle.json` (`deb.files`, maintainer scripts from
+`debian/`). Build it on Ubuntu 22.04 like the release workflow: a package built on a newer system
+asks for a newer glibc than the `libc6 (>= 2.34)` it declares.
 
 ## Manual installation (without packages)
 

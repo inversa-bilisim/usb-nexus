@@ -5,6 +5,11 @@ if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
 fi
 if [ "$1" = "purge" ]; then
-    rm -rf /var/lib/usbnexus
+    # Keep the state while the old separate "usbnexus" package (0.1.1) is
+    # installed again and its service is using it.
+    case "$(dpkg-query -W -f='${db:Status-Status}' usbnexus 2>/dev/null)" in
+        "" | not-installed | config-files) rm -rf /var/lib/usbnexus ;;
+        *) ;;
+    esac
 fi
 exit 0

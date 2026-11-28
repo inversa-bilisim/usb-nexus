@@ -4,9 +4,20 @@
     "targets": ["deb", "rpm"],
     "linux": {
       "deb": {
-        "depends": ["usbnexus (>= 0.1.0)"],
-        "recommends": ["libayatana-appindicator3-1"],
-        "section": "net"
+        "depends": ["libc6 (>= 2.34)", "systemd"],
+        "conflicts": ["usbnexus"],
+        "replaces": ["usbnexus"],
+        "section": "net",
+        "files": {
+          "/usr/bin/usbnexus": "../../../target/release/usbnexus",
+          "/usr/lib/systemd/system/usbnexus.service": "../../../packaging/linux/usbnexus.service",
+          "/usr/lib/sysusers.d/usbnexus.conf": "../../../packaging/linux/usbnexus.sysusers",
+          "/usr/share/doc/usb-nexus/README.md": "../../../README.md",
+          "/usr/share/doc/usb-nexus/copyright": "../../../LICENSE"
+        },
+        "postInstallScript": "../../../packaging/linux/debian/postinst",
+        "preRemoveScript": "../../../packaging/linux/debian/prerm",
+        "postRemoveScript": "../../../packaging/linux/debian/postrm"
       },
       "rpm": {
         "depends": ["usbnexus >= 0.1.0"],

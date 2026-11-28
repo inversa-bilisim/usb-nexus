@@ -4,6 +4,34 @@ The section for a version tag becomes the text of its GitHub release
 (`release.yml` copies it into the draft). Keep the English part first and
 the Turkish part after the `---` line of each version.
 
+## 0.1.2
+
+- **Linux (Debian/Ubuntu): one package.** The desktop app, the service and
+  the command line tool are now a single `.deb`, which can also be opened
+  with the desktop's software installer. Up to 0.1.1 the desktop package
+  needed the separate service package installed together with it;
+  installing only the desktop package (the obvious one) failed with a
+  dependency error. The new package replaces both old ones and keeps the
+  settings, keys and paired computers. It needs Debian 12 or Ubuntu 22.04
+  or newer.
+- The package also pulls in GTK and WebKitGTK; on a headless server that
+  runs only the service, install the binary and the service by hand
+  (packaging/linux/README.md).
+- Fedora/RHEL/openSUSE stay two `.rpm` packages, installed together.
+
+---
+
+- **Linux (Debian/Ubuntu): tek paket.** Masaüstü uygulaması, hizmet ve
+  komut satırı aracı artık tek bir `.deb`; masaüstünün yazılım
+  yükleyicisiyle de açılabiliyor. 0.1.1'e kadar masaüstü paketi ayrı
+  hizmet paketiyle birlikte kurulmak zorundaydı; yalnızca masaüstü paketini
+  (akla gelen dosyayı) kurmak bağımlılık hatası veriyordu. Yeni paket iki
+  eskisinin yerini alır; ayarlar, anahtarlar ve eşleşmiş bilgisayarlar
+  korunur. Debian 12 ya da Ubuntu 22.04 veya daha yenisi gerekir.
+- Paket GTK ve WebKitGTK'yı da kurar; yalnızca hizmeti çalıştıran ekransız
+  bir sunucuda ikili ve hizmet elle kurulur (packaging/linux/README.tr.md).
+- Fedora/RHEL/openSUSE'de iki `.rpm` paketi kalıyor, birlikte kurulur.
+
 ## 0.1.1
 
 Second pre-release. Tested on two Windows 11 computers, including moving a

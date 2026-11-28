@@ -110,7 +110,7 @@ target/debug/usbnexus-desktop
 | Platform | Packages | Notes |
 |---|---|---|
 | Windows 10/11 | `USB Nexus_*_x64-setup.exe` | [packaging/windows](packaging/windows/README.md): roles, web interface and the bundled drivers are set up by the installer |
-| Debian/Ubuntu | `usbnexus_*.deb` (service + CLI), `usb-nexus_*.deb` (desktop app) | [packaging/linux](packaging/linux/README.md) |
+| Debian 12+/Ubuntu 22.04+ | `USB.Nexus_*_amd64.deb` (one package: desktop app, service and CLI) | [packaging/linux](packaging/linux/README.md) |
 | Fedora/RHEL/openSUSE | `usbnexus-*.rpm`, `USB Nexus-*.rpm` | [packaging/linux](packaging/linux/README.md) |
 | macOS | `USB Nexus-*.pkg` | [packaging/macos](packaging/macos/README.md) |
 

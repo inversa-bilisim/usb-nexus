@@ -16,8 +16,9 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, WindowEvent, Wry};
+use tauri::{AppHandle, Manager, WebviewWindow, WindowEvent, Wry};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use tauri_plugin_dialog::DialogExt;
 use usbnexus_core::api::{ApiError, Request};
 
 const TRAY_ID: &str = "main";
@@ -154,19 +155,40 @@ fn autostart_set(app: AppHandle, enabled: bool) -> Result<(), ApiError> {
     if enabled { launch.enable() } else { launch.disable() }.map_err(|e| ApiError::new("other", e.to_string()))
 }
 
+/// Writes `contents` to a file the user picks in a save dialog (the webview
+/// cannot download files). `false` when the dialog was cancelled.
+#[tauri::command]
+async fn save_file(window: WebviewWindow, name: String, contents: String) -> Result<bool, ApiError> {
+    let extension = std::path::Path::new(&name).extension().and_then(|e| e.to_str()).map(str::to_owned);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut dialog = window.dialog().file().set_parent(&window).set_file_name(&name);
+        if let Some(ext) = &extension {
+            dialog = dialog.add_filter(ext.to_uppercase(), &[ext.as_str()]);
+        }
+        let Some(path) = dialog.blocking_save_file() else { return Ok(false) };
+        let path = path.into_path().map_err(|e| ApiError::new("other", e.to_string()))?;
+        std::fs::write(&path, contents).map_err(|e| ApiError::new("other", format!("{}: {e}", path.display())))?;
+        Ok(true)
+    })
+    .await
+    .map_err(|e| ApiError::new("other", e.to_string()))?
+}
+
 fn main() {
     let start_hidden = std::env::args().any(|a| a == HIDDEN_FLAG);
     tauri::Builder::default()
         // A second launch (shortcut, autostart) brings the window back instead.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_window(app)))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![HIDDEN_FLAG])))
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             api,
             ui_strings,
             grant_access,
             set_language,
             autostart_get,
-            autostart_set
+            autostart_set,
+            save_file
         ])
         .setup(move |app| {
             let handle = app.handle().clone();

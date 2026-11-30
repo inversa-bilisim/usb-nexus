@@ -25,8 +25,9 @@ use tracing::{debug, warn};
 
 use crate::access::{DeviceAccess, DeviceMode, Policy};
 use crate::api::{
-    ApiError, AttachState, AttachmentView, DiscoveredView, LocalDeviceView, PairingView, PeersView, QueueEntry,
-    RemoteDeviceView, Request, Response, Roles, SetupIssue, StatusView, UsageView, WebStatusView,
+    ApiError, AttachState, AttachmentView, DiscoveredView, IncomingPairView, LocalDeviceView, OutgoingPairState,
+    OutgoingPairView, PairingView, PeersView, QueueEntry, RemoteDeviceView, Request, Response, Roles, SetupIssue,
+    StatusView, UsageView, WebStatusView,
 };
 use crate::backend::{DeviceHost, ImportBackend, SharedDevice, SharedExport};
 use crate::client::{self, AttachEvent, ClientConfig, Target};
@@ -35,7 +36,7 @@ use crate::discovery;
 use crate::handover::{DeviceKind, Handover};
 use crate::identity::Identity;
 use crate::server::{DeviceUse, Server, ServerConfig, ServerEvent};
-use crate::trust::TrustStore;
+use crate::trust::{Peer, TrustStore};
 use crate::usage::{UsageEntry, UsageKind, UsageLog, DEFAULT_RETENTION_DAYS};
 use crate::web::{self, WebServer, WebSettings};
 
@@ -127,6 +128,29 @@ struct SavedAttachment {
 /// (server fingerprint, device identity)
 type Key = (String, String);
 
+/// A pairing request this computer made, see [`Request::RequestPairing`].
+struct Outgoing {
+    /// (code, server name), once known.
+    code: Arc<Mutex<Option<(String, String)>>>,
+    result: Arc<Mutex<Option<std::result::Result<Peer, ApiError>>>>,
+    started: Instant,
+    task: JoinHandle<()>,
+}
+
+impl Outgoing {
+    fn view(&self, id: u64) -> OutgoingPairView {
+        let (code, server_name) = self.code.lock().unwrap().clone().unzip();
+        let state = match self.result.lock().unwrap().clone() {
+            Some(Ok(peer)) => OutgoingPairState::Accepted { peer },
+            Some(Err(error)) => OutgoingPairState::Failed { error },
+            None => OutgoingPairState::Waiting {
+                remaining_secs: crate::pairing::APPROVAL_TIMEOUT.saturating_sub(self.started.elapsed()).as_secs(),
+            },
+        };
+        OutgoingPairView { id, code, server_name, state }
+    }
+}
+
 struct Slot {
     state: Arc<Mutex<AttachState>>,
     /// Vendor id, product id and bus id when last attached.
@@ -144,6 +168,9 @@ struct Inner {
     export: Arc<SharedExport>,
     client: ClientConfig,
     clients: TrustStore,
+    blocked: TrustStore,
+    outgoing: Mutex<HashMap<u64, Outgoing>>,
+    next_outgoing: std::sync::atomic::AtomicU64,
     /// Replaced when the roles change (see [`BackendFactory`]).
     import: Mutex<Arc<dyn ImportBackend>>,
     backends: Mutex<Option<BackendFactory>>,
@@ -295,6 +322,7 @@ impl Daemon {
         let identity = Identity::load_or_create(&opts.state_dir, &opts.name)?;
         let clients = TrustStore::load(&opts.state_dir.join("trusted-clients.json"))?;
         let servers = TrustStore::load(&opts.state_dir.join("trusted-servers.json"))?;
+        let blocked = TrustStore::load(&opts.state_dir.join("blocked.json"))?;
         let config_path = opts.state_dir.join("config.json");
         let mut config = read_config(&config_path)?;
         // 0.1.x: a restricted server-wide policy becomes the setting of each
@@ -336,6 +364,7 @@ impl Daemon {
                 identity: identity.clone(),
                 trust: clients.clone(),
                 servers: servers.clone(),
+                blocked: blocked.clone(),
                 backend: export.clone(),
             },
             events,
@@ -372,6 +401,9 @@ impl Daemon {
                 export,
                 client: ClientConfig { name: opts.name, identity, trust: servers, clients: clients.clone() },
                 clients,
+                blocked,
+                outgoing: Mutex::new(HashMap::new()),
+                next_outgoing: Default::default(),
                 import: Mutex::new(opts.import),
                 backends: Mutex::new(None),
                 setup_check: Mutex::new(None),
@@ -930,6 +962,19 @@ impl Daemon {
                         .server
                         .pairing()
                         .map(|(pin, left)| PairingView { pin, remaining_secs: left.as_secs() }),
+                    pair_requests: inner
+                        .server
+                        .pair_requests()
+                        .into_iter()
+                        .map(|r| IncomingPairView {
+                            id: r.id,
+                            name: r.name,
+                            fingerprint: r.fingerprint,
+                            address: r.addr.ip().to_canonical().to_string(),
+                            code: r.code,
+                            remaining_secs: r.remaining.as_secs(),
+                        })
+                        .collect(),
                     log_level,
                 })
             }
@@ -1017,6 +1062,69 @@ impl Daemon {
             Request::Pair { address, pin } => {
                 let s = client::connect(&inner.client, &address, Some(&pin)).await?;
                 ok(inner.client.trust.get(&s.server_fingerprint))
+            }
+            Request::RequestPairing { address } => {
+                let id = inner.next_outgoing.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                let code = Arc::new(Mutex::new(None));
+                let result = Arc::new(Mutex::new(None));
+                let task = {
+                    let (cfg, code, result) = (inner.client.clone(), code.clone(), result.clone());
+                    tokio::spawn(async move {
+                        let r = client::request_pairing(&cfg, &address, |c, name| {
+                            *code.lock().unwrap() = Some((c.to_string(), name.to_string()));
+                        })
+                        .await;
+                        *result.lock().unwrap() = Some(match r {
+                            Ok(s) => cfg
+                                .trust
+                                .get(&s.server_fingerprint)
+                                .ok_or_else(|| ApiError::new("other", "paired server not recorded")),
+                            Err(e) => Err(ApiError::from_anyhow(&e)),
+                        });
+                    })
+                };
+                {
+                    let mut out = inner.outgoing.lock().unwrap();
+                    // Forget requests that ended a while ago.
+                    out.retain(|_, o| o.started.elapsed() < Duration::from_secs(600) || !o.task.is_finished());
+                    out.insert(
+                        id,
+                        Outgoing { code: code.clone(), result: result.clone(), started: Instant::now(), task },
+                    );
+                }
+                // The code is known after a few round trips.
+                for _ in 0..200 {
+                    if code.lock().unwrap().is_some() || result.lock().unwrap().is_some() {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                let view = inner.outgoing.lock().unwrap().get(&id).map(|o| o.view(id));
+                ok(view)
+            }
+            Request::PairingProgress { id } => {
+                let view = inner.outgoing.lock().unwrap().get(&id).map(|o| o.view(id));
+                match view {
+                    Some(v) => ok(v),
+                    None => return Err(ApiError::new("not_found", "no such pairing request").into()),
+                }
+            }
+            Request::CancelPairing { id } => {
+                if let Some(o) = inner.outgoing.lock().unwrap().remove(&id) {
+                    // Closing the connection withdraws the request.
+                    o.task.abort();
+                }
+                ok(())
+            }
+            Request::AnswerPairRequest { id, answer } => {
+                if !inner.server.answer_pair_request(id, answer) {
+                    return Err(ApiError::new("not_found", "the request is no longer waiting").into());
+                }
+                ok(())
+            }
+            Request::Unblock { fingerprint } => {
+                inner.blocked.remove(&fingerprint)?;
+                ok(())
             }
             Request::RemoteDevices { server } => {
                 let target = Target::Peer { fingerprint: server.clone() };
@@ -1120,7 +1228,11 @@ impl Daemon {
                 views.sort_by(|a, b| (&a.server_name, &a.device).cmp(&(&b.server_name, &b.device)));
                 ok(views)
             }
-            Request::Peers => ok(PeersView { servers: inner.client.trust.peers(), clients: inner.clients.peers() }),
+            Request::Peers => ok(PeersView {
+                servers: inner.client.trust.peers(),
+                clients: inner.clients.peers(),
+                blocked: inner.blocked.peers(),
+            }),
             Request::Forget { fingerprint } => {
                 let devices: Vec<String> = inner
                     .config

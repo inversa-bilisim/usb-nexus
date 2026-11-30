@@ -19,7 +19,7 @@ use usbnexus_core::client::{self, AttachEvent, ClientConfig, ClientError, Target
 use usbnexus_core::control::{ErrorCode, RemoteError};
 use usbnexus_core::device_id::DeviceId;
 use usbnexus_core::identity::Identity;
-use usbnexus_core::server::{Server, ServerConfig};
+use usbnexus_core::server::{PairAnswer, PairRequest, Server, ServerConfig};
 use usbnexus_core::trust::TrustStore;
 use usbnexus_proto::{DeviceInfo, Speed};
 
@@ -130,6 +130,7 @@ struct Fixture {
     server_trust: TrustStore,
     /// Servers the server computer may use (filled by pairing in reverse).
     server_servers: TrustStore,
+    server_blocked: TrustStore,
     addr: String,
     client: ClientConfig,
 }
@@ -137,12 +138,14 @@ struct Fixture {
 async fn start() -> Fixture {
     let server_trust = TrustStore::in_memory();
     let server_servers = TrustStore::in_memory();
+    let server_blocked = TrustStore::in_memory();
     let export = Arc::new(MockExport::default());
     let server = Server::new(ServerConfig {
         name: "test-server".into(),
         identity: Identity::generate("test-server").unwrap(),
         trust: server_trust.clone(),
         servers: server_servers.clone(),
+        blocked: server_blocked.clone(),
         backend: export.clone(),
     })
     .unwrap();
@@ -156,7 +159,7 @@ async fn start() -> Fixture {
         trust: TrustStore::in_memory(),
         clients: TrustStore::in_memory(),
     };
-    Fixture { server, export, server_trust, server_servers, addr, client }
+    Fixture { server, export, server_trust, server_servers, server_blocked, addr, client }
 }
 
 fn remote_code(e: &anyhow::Error) -> Option<ErrorCode> {
@@ -458,4 +461,81 @@ async fn busy_devices_queue_and_idle_ones_are_handed_over() {
 
     task_a.abort();
     task_b.abort();
+}
+
+type Asking = tokio::task::JoinHandle<Result<client::Session>>;
+
+/// Starts a pairing request; returns it with the code the client shows.
+async fn ask(cfg: &ClientConfig, addr: &str) -> (Asking, String) {
+    let (cfg, addr) = (cfg.clone(), addr.to_string());
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(async move {
+        client::request_pairing(&cfg, &addr, move |code, _| {
+            let _ = tx.send(code.to_string());
+        })
+        .await
+    });
+    (task, rx.await.unwrap_or_default())
+}
+
+/// The request the server's user sees.
+async fn waiting_request(server: &Server) -> PairRequest {
+    for _ in 0..100 {
+        if let Some(r) = server.pair_requests().into_iter().next() {
+            return r;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("no pairing request arrived");
+}
+
+#[tokio::test]
+async fn pairing_by_approval() {
+    let f = start().await;
+    let (task, code) = ask(&f.client, &f.addr).await;
+    let request = waiting_request(&f.server).await;
+    assert_eq!(request.code, code, "both computers show the same code");
+    assert_eq!(request.name, "test-client");
+    assert!(f.server.answer_pair_request(request.id, PairAnswer::Accept));
+    let mut s = task.await.unwrap().unwrap();
+    assert!(f.client.trust.is_trusted(f.server.fingerprint()));
+    assert!(f.client.clients.is_trusted(f.server.fingerprint()));
+    let fp = f.client.identity.fingerprint();
+    assert!(f.server_trust.is_trusted(&fp) && f.server_servers.is_trusted(&fp));
+    assert_eq!(s.list().await.unwrap().len(), 1);
+    assert!(f.server.pair_requests().is_empty());
+}
+
+#[tokio::test]
+async fn rejected_and_blocked_pairing_requests() {
+    let f = start().await;
+    for _ in 0..3 {
+        let (task, _) = ask(&f.client, &f.addr).await;
+        let request = waiting_request(&f.server).await;
+        assert!(f.server.answer_pair_request(request.id, PairAnswer::Reject));
+        let e = task.await.unwrap().err().unwrap();
+        assert_eq!(remote_code(&e), Some(ErrorCode::PairingRejected));
+    }
+    let (task, _) = ask(&f.client, &f.addr).await;
+    assert_eq!(remote_code(&task.await.unwrap().err().unwrap()), Some(ErrorCode::TryLater), "three is enough");
+    assert!(f.client.trust.peers().is_empty() && f.server_trust.peers().is_empty());
+
+    // Blocked: later requests and even the right PIN are refused at once.
+    let other = ClientConfig {
+        name: "pest".into(),
+        identity: Identity::generate("pest").unwrap(),
+        trust: TrustStore::in_memory(),
+        clients: TrustStore::in_memory(),
+    };
+    let (task, _) = ask(&other, &f.addr).await;
+    let request = waiting_request(&f.server).await;
+    assert!(f.server.answer_pair_request(request.id, PairAnswer::Block));
+    assert_eq!(remote_code(&task.await.unwrap().err().unwrap()), Some(ErrorCode::PairingRejected));
+    assert!(f.server_blocked.is_trusted(&other.identity.fingerprint()));
+    let (task, _) = ask(&other, &f.addr).await;
+    assert_eq!(remote_code(&task.await.unwrap().err().unwrap()), Some(ErrorCode::PairingRejected));
+    assert!(f.server.pair_requests().is_empty());
+    f.server.open_pairing_with_pin("123456", Duration::from_secs(60));
+    let e = client::connect(&other, &f.addr, Some("123456")).await.err().unwrap();
+    assert_eq!(remote_code(&e), Some(ErrorCode::PairingRejected));
 }

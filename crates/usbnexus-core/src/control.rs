@@ -9,6 +9,10 @@
 //!   ◀──────────────────────────────── Welcome (tells whether client is trusted)
 //!   [PairStart ──▶ ◀── PairStart]            only when either side is untrusted
 //!   [PairConfirm ──▶ ◀── PairConfirm]
+//!   or, without a PIN (when Welcome says `approval`):
+//!   [PairRequest ──▶ ◀── PairCommit
+//!    PairNonce ──▶ ◀── PairReveal            both show the code
+//!                  ◀── PairAccepted]         once the server's user accepts
 //!   ListDevices ──▶ ◀── Devices              any number of requests
 //!   Import ──▶ ◀── Imported                  after this the stream carries raw USB/IP URBs
 //! ```
@@ -29,6 +33,11 @@ pub enum ClientMsg {
     PairConfirm {
         mac: Vec<u8>,
     },
+    /// Asks to pair without a PIN; the server's user accepts or rejects.
+    PairRequest,
+    PairNonce {
+        nonce: Vec<u8>,
+    },
     ListDevices,
     /// `device` is a device identity (see [`crate::device_id::DeviceId`]);
     /// older clients send a bus id.
@@ -46,6 +55,9 @@ pub enum ServerMsg {
         name: String,
         client_trusted: bool,
         pairing_open: bool,
+        /// The server accepts pairing requests without a PIN.
+        #[serde(default)]
+        approval: bool,
     },
     PairStart {
         spake: Vec<u8>,
@@ -53,6 +65,14 @@ pub enum ServerMsg {
     PairConfirm {
         mac: Vec<u8>,
     },
+    PairCommit {
+        commitment: Vec<u8>,
+    },
+    PairReveal {
+        nonce: Vec<u8>,
+    },
+    /// The server's user accepted the pairing request.
+    PairAccepted,
     Devices {
         devices: Vec<ExportedDevice>,
     },
@@ -113,6 +133,13 @@ pub enum ErrorCode {
     AccessDenied,
     Internal,
     Protocol,
+    /// The server's user rejected the pairing request (or blocked this
+    /// computer).
+    PairingRejected,
+    /// Nobody answered the pairing request in time.
+    PairingTimeout,
+    /// Too many pairing requests; ask again later.
+    TryLater,
 }
 
 impl std::fmt::Display for ErrorCode {
@@ -127,6 +154,9 @@ impl std::fmt::Display for ErrorCode {
             ErrorCode::AccessDenied => "not allowed to use this device",
             ErrorCode::Internal => "internal server error",
             ErrorCode::Protocol => "protocol error",
+            ErrorCode::PairingRejected => "pairing request rejected",
+            ErrorCode::PairingTimeout => "pairing request not answered",
+            ErrorCode::TryLater => "too many pairing requests, try again later",
         })
     }
 }

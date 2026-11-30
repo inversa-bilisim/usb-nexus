@@ -12,10 +12,12 @@ use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use usbnexus_core::api::{
-    self, AttachState, AttachmentView, LocalDeviceView, PairingView, PeersView, RemoteDeviceView, Request, StatusView,
+    self, AttachState, AttachmentView, LocalDeviceView, OutgoingPairState, OutgoingPairView, PairingView, PeersView,
+    RemoteDeviceView, Request, StatusView,
 };
 use usbnexus_core::backend::demo::{DemoHost, DemoImport};
 use usbnexus_core::daemon::{Daemon, DaemonOptions};
+use usbnexus_core::server::PairAnswer;
 
 struct Node {
     daemon: Daemon,
@@ -219,4 +221,51 @@ async fn roles_switch_backends() {
     call::<serde_json::Value>(&n, Request::SetRoles { server: true, client: true }).await;
     assert!(!call::<Vec<LocalDeviceView>>(&n, Request::LocalDevices).await.is_empty());
     assert_eq!(usbnexus_core::daemon::saved_roles(dir.path()), Roles { server: true, client: true });
+}
+
+#[tokio::test]
+async fn pairing_by_approval_through_the_api() {
+    let (dir_a, dir_b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let a = node(dir_a.path(), "office").await;
+    let b = node(dir_b.path(), "laptop").await;
+
+    // B asks; A's status lists the request with the same code.
+    let asked: OutgoingPairView = call(&b, Request::RequestPairing { address: a.listen.clone() }).await;
+    assert!(matches!(asked.state, OutgoingPairState::Waiting { .. }), "{asked:?}");
+    assert_eq!(asked.server_name.as_deref(), Some("office"));
+    let code = asked.code.clone().expect("code known at once");
+    let mut status: StatusView = call(&a, Request::Status).await;
+    for _ in 0..50 {
+        if !status.pair_requests.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        status = call(&a, Request::Status).await;
+    }
+    let request = &status.pair_requests[0];
+    assert_eq!((request.name.as_str(), request.code.as_str()), ("laptop", code.as_str()));
+
+    // A accepts: both computers know each other, both ways.
+    let _: () = call(&a, Request::AnswerPairRequest { id: request.id, answer: PairAnswer::Accept }).await;
+    let mut progress: OutgoingPairView = call(&b, Request::PairingProgress { id: asked.id }).await;
+    for _ in 0..50 {
+        if !matches!(progress.state, OutgoingPairState::Waiting { .. }) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        progress = call(&b, Request::PairingProgress { id: asked.id }).await;
+    }
+    let OutgoingPairState::Accepted { peer } = progress.state else { panic!("{progress:?}") };
+    assert_eq!(peer.name, "office");
+    for n in [&a, &b] {
+        let peers: PeersView = call(n, Request::Peers).await;
+        assert_eq!((peers.servers.len(), peers.clients.len()), (1, 1));
+    }
+    let status: StatusView = call(&a, Request::Status).await;
+    assert!(status.pair_requests.is_empty());
+
+    // Blocking and unblocking are kept by the API.
+    let _: () = call(&a, Request::Unblock { fingerprint: "nobody".into() }).await;
+    let peers: PeersView = call(&a, Request::Peers).await;
+    assert!(peers.blocked.is_empty());
 }

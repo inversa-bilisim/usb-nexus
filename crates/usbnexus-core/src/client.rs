@@ -19,7 +19,7 @@ use crate::backoff::Backoff;
 use crate::control::{ClientMsg, ErrorCode, ExportedDevice, RemoteError, ServerMsg};
 use crate::frame::{read_frame, write_frame};
 use crate::identity::Identity;
-use crate::pairing::{Pake, Role};
+use crate::pairing::{approval_code, approval_commitment, approval_nonce, Pake, Role, APPROVAL_TIMEOUT};
 use crate::relay::{relay, RelayEnd};
 use crate::trust::{now_unix, Peer, TrustStore};
 use crate::{discovery, tls, CONTROL_VERSION, DEFAULT_PORT};
@@ -45,6 +45,9 @@ pub enum ClientError {
     PairingRequired { name: String, fingerprint: String },
     #[error("server {0} could not be found")]
     NotFound(String),
+    /// The server is too old to pair without a PIN.
+    #[error("the server only pairs with a PIN")]
+    ApprovalUnsupported,
 }
 
 /// An authenticated control session with a server.
@@ -80,9 +83,19 @@ async fn expect<T>(s: &mut TlsStream<TcpStream>, f: impl FnOnce(ServerMsg) -> Op
     f(msg).ok_or_else(|| remote(ErrorCode::Protocol, "unexpected reply".into()))
 }
 
-/// Connects to `addr` and authenticates. When the server is not yet paired
-/// (in either direction) `pin` is required and pairing is performed.
-pub async fn connect(cfg: &ClientConfig, addr: &str, pin: Option<&str>) -> Result<Session> {
+/// A TLS connection to a server after Hello/Welcome.
+struct Handshake {
+    stream: TlsStream<TcpStream>,
+    addr: String,
+    server_fp: String,
+    server_name: String,
+    /// TLS exporter value of this session.
+    binding: [u8; 32],
+    client_trusted: bool,
+    approval: bool,
+}
+
+async fn handshake(cfg: &ClientConfig, addr: &str) -> Result<Handshake> {
     let addr = with_default_port(addr);
     let tcp = timeout(CONNECT_TIMEOUT, TcpStream::connect(&addr))
         .await
@@ -99,15 +112,44 @@ pub async fn connect(cfg: &ClientConfig, addr: &str, pin: Option<&str>) -> Resul
     };
 
     write_frame(&mut stream, &ClientMsg::Hello { version: CONTROL_VERSION, name: cfg.name.clone() }).await?;
-    let (server_name, client_trusted) = expect(&mut stream, |m| match m {
-        ServerMsg::Welcome { version, name, client_trusted, .. } if version == CONTROL_VERSION => {
-            Some((name, client_trusted))
+    let (server_name, client_trusted, approval) = expect(&mut stream, |m| match m {
+        ServerMsg::Welcome { version, name, client_trusted, approval, .. } if version == CONTROL_VERSION => {
+            Some((name, client_trusted, approval))
         }
         _ => None,
     })
     .await?;
     let server_name: String = server_name.chars().filter(|c| !c.is_control()).take(64).collect();
+    Ok(Handshake { stream, addr, server_fp, server_name, binding, client_trusted, approval })
+}
 
+/// Records a freshly paired server, both ways: this computer may use its
+/// devices, and it may use this computer's devices.
+fn trust_server(cfg: &ClientConfig, name: &str, fingerprint: &str, addr: &str) -> Result<()> {
+    let paired_at = now_unix();
+    cfg.trust.add(Peer {
+        name: name.to_string(),
+        fingerprint: fingerprint.to_string(),
+        last_addr: Some(addr.to_string()),
+        paired_at,
+    })?;
+    if !cfg.clients.is_trusted(fingerprint) {
+        cfg.clients.add(Peer {
+            name: name.to_string(),
+            fingerprint: fingerprint.to_string(),
+            last_addr: None,
+            paired_at,
+        })?;
+    }
+    info!(server = %name, "paired with server");
+    Ok(())
+}
+
+/// Connects to `addr` and authenticates. When the server is not yet paired
+/// (in either direction) `pin` is required and pairing is performed.
+pub async fn connect(cfg: &ClientConfig, addr: &str, pin: Option<&str>) -> Result<Session> {
+    let Handshake { mut stream, addr, server_fp, server_name, binding, client_trusted, .. } =
+        handshake(cfg, addr).await?;
     let server_trusted = cfg.trust.is_trusted(&server_fp);
     if !(server_trusted && client_trusted) {
         let Some(pin) = pin else {
@@ -130,26 +172,56 @@ pub async fn connect(cfg: &ClientConfig, addr: &str, pin: Option<&str>) -> Resul
         if !confirm.verify_peer(&mac) {
             return Err(remote(ErrorCode::PairingFailed, "server confirmation invalid".into()));
         }
-        let paired_at = now_unix();
-        cfg.trust.add(Peer {
-            name: server_name.clone(),
-            fingerprint: server_fp.clone(),
-            last_addr: Some(addr.clone()),
-            paired_at,
-        })?;
-        if !cfg.clients.is_trusted(&server_fp) {
-            cfg.clients.add(Peer {
-                name: server_name.clone(),
-                fingerprint: server_fp.clone(),
-                last_addr: None,
-                paired_at,
-            })?;
-        }
-        info!(server = %server_name, "paired with server");
+        trust_server(cfg, &server_name, &server_fp, &addr)?;
     } else {
         cfg.trust.set_last_addr(&server_fp, &addr)?;
     }
 
+    Ok(Session { stream, server_name, server_fingerprint: server_fp, addr })
+}
+
+/// Pairs with `addr` without a PIN: asks the server's user to accept.
+/// `on_code` gets the code both computers show (and the server's name)
+/// as soon as it is known; then this waits for the answer, up to
+/// [`APPROVAL_TIMEOUT`]. Already paired servers are simply connected.
+pub async fn request_pairing(cfg: &ClientConfig, addr: &str, on_code: impl FnOnce(&str, &str)) -> Result<Session> {
+    let Handshake { mut stream, addr, server_fp, server_name, binding, client_trusted, approval } =
+        handshake(cfg, addr).await?;
+    if cfg.trust.is_trusted(&server_fp) && client_trusted {
+        cfg.trust.set_last_addr(&server_fp, &addr)?;
+        return Ok(Session { stream, server_name, server_fingerprint: server_fp, addr });
+    }
+    if !approval {
+        return Err(ClientError::ApprovalUnsupported.into());
+    }
+    write_frame(&mut stream, &ClientMsg::PairRequest).await?;
+    let commitment = expect(&mut stream, |m| match m {
+        ServerMsg::PairCommit { commitment } => Some(commitment),
+        _ => None,
+    })
+    .await?;
+    let nonce = approval_nonce();
+    write_frame(&mut stream, &ClientMsg::PairNonce { nonce: nonce.to_vec() }).await?;
+    let server_nonce = expect(&mut stream, |m| match m {
+        ServerMsg::PairReveal { nonce } => Some(nonce),
+        _ => None,
+    })
+    .await?;
+    if approval_commitment(&server_nonce)[..] != commitment[..] {
+        return Err(remote(ErrorCode::PairingFailed, "server nonce does not match its commitment".into()));
+    }
+    on_code(&approval_code(&binding, &nonce, &server_nonce), &server_name);
+    let msg: ServerMsg = timeout(APPROVAL_TIMEOUT + REPLY_TIMEOUT, read_frame(&mut stream))
+        .await
+        .context("the server did not answer")??;
+    match msg {
+        ServerMsg::PairAccepted => {}
+        ServerMsg::Error { code, message, queue_position } => {
+            return Err(RemoteError { code, message, queue_position }.into())
+        }
+        _ => return Err(remote(ErrorCode::Protocol, "unexpected reply".into())),
+    }
+    trust_server(cfg, &server_name, &server_fp, &addr)?;
     Ok(Session { stream, server_name, server_fingerprint: server_fp, addr })
 }
 

@@ -21,7 +21,10 @@ use crate::control::{ClientMsg, ErrorCode, ExportedDevice, ServerMsg};
 use crate::device_id::DeviceId;
 use crate::frame::{read_frame, write_frame};
 use crate::identity::Identity;
-use crate::pairing::{PairingWindow, Pake, Role};
+use crate::pairing::{
+    approval_code, approval_commitment, approval_nonce, PairingWindow, Pake, Role, APPROVAL_TIMEOUT, MAX_REQUESTS,
+    REQUEST_COOLDOWN,
+};
 use crate::relay::{relay, Activity, Watched};
 use crate::trust::{now_unix, Peer, TrustStore};
 use crate::{tls, CONTROL_VERSION, DEFAULT_PORT};
@@ -35,6 +38,8 @@ const QUEUE_TTL: Duration = Duration::from_secs(15);
 const RESERVE_FOR: Duration = Duration::from_secs(10);
 /// How often an idle session is checked for handover.
 const HANDOVER_CHECK: Duration = Duration::from_secs(1);
+/// Pairing requests waiting for an answer at the same time.
+const MAX_PENDING_REQUESTS: usize = 5;
 
 pub struct ServerConfig {
     pub name: String,
@@ -42,9 +47,49 @@ pub struct ServerConfig {
     /// Clients that may use this server.
     pub trust: TrustStore,
     /// Servers this computer may use as a client. Pairing works both ways:
-    /// a client that pairs with the PIN is added here as well.
+    /// a client that pairs is added here as well.
     pub servers: TrustStore,
+    /// Computers whose pairing requests (and PIN attempts) are refused.
+    pub blocked: TrustStore,
     pub backend: Arc<dyn ExportBackend>,
+}
+
+/// A pairing request waiting for this computer's user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PairRequest {
+    pub id: u64,
+    pub name: String,
+    pub fingerprint: String,
+    pub addr: SocketAddr,
+    /// The code the asking computer shows too.
+    pub code: String,
+    pub remaining: Duration,
+}
+
+/// The user's answer to a [`PairRequest`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PairAnswer {
+    Accept,
+    Reject,
+    /// Reject, and refuse every later request of that computer.
+    Block,
+}
+
+struct Pending {
+    request: PairRequest,
+    expires: Instant,
+    answer: Option<tokio::sync::oneshot::Sender<PairAnswer>>,
+}
+
+/// Pairing requests waiting for an answer, and how many each computer
+/// recently made without success.
+#[derive(Default)]
+struct Requests {
+    next_id: u64,
+    pending: Vec<Pending>,
+    /// Fingerprint -> (rejected or unanswered requests, the last one).
+    failures: HashMap<String, (u32, Instant)>,
 }
 
 /// A computer and a device, as reported in [`ServerEvent`]s.
@@ -135,8 +180,10 @@ struct Inner {
     acceptor: TlsAcceptor,
     trust: TrustStore,
     servers: TrustStore,
+    blocked: TrustStore,
     backend: Arc<dyn ExportBackend>,
     pairing: Mutex<Option<PairingWindow>>,
+    requests: Mutex<Requests>,
     /// Device identity -> the client using it. Lock before `queues`.
     in_use: Mutex<HashMap<String, ActiveUse>>,
     queues: Mutex<Queues>,
@@ -162,8 +209,10 @@ impl Server {
                 acceptor,
                 trust: cfg.trust,
                 servers: cfg.servers,
+                blocked: cfg.blocked,
                 backend: cfg.backend,
                 pairing: Mutex::new(None),
+                requests: Mutex::default(),
                 in_use: Mutex::new(HashMap::new()),
                 queues: Mutex::default(),
                 events,
@@ -261,6 +310,24 @@ impl Server {
         Some((w.pin.clone(), w.expires.saturating_duration_since(std::time::Instant::now())))
     }
 
+    /// Pairing requests waiting for an answer, oldest first.
+    pub fn pair_requests(&self) -> Vec<PairRequest> {
+        let now = Instant::now();
+        let r = self.inner.requests.lock().unwrap();
+        r.pending
+            .iter()
+            .filter(|p| p.expires > now)
+            .map(|p| PairRequest { remaining: p.expires - now, ..p.request.clone() })
+            .collect()
+    }
+
+    /// Answers a pairing request; false if it is no longer waiting.
+    pub fn answer_pair_request(&self, id: u64, answer: PairAnswer) -> bool {
+        let mut r = self.inner.requests.lock().unwrap();
+        let Some(p) = r.pending.iter_mut().find(|p| p.request.id == id) else { return false };
+        p.answer.take().is_some_and(|tx| tx.send(answer).is_ok())
+    }
+
     pub fn pairing_open(&self) -> bool {
         self.inner.pairing.lock().unwrap().as_ref().is_some_and(|w| w.is_active())
     }
@@ -312,6 +379,7 @@ async fn handle(inner: Arc<Inner>, tcp: TcpStream, addr: SocketAddr) -> Result<(
             name: inner.name.clone(),
             client_trusted: trusted,
             pairing_open,
+            approval: true,
         },
     )
     .await?;
@@ -331,8 +399,15 @@ async fn handle(inner: Arc<Inner>, tcp: TcpStream, addr: SocketAddr) -> Result<(
                     return Ok(());
                 }
             }
-            ClientMsg::PairConfirm { .. } => {
-                return send_error(&mut tls, ErrorCode::Protocol, "unexpected confirmation").await
+            ClientMsg::PairConfirm { .. } | ClientMsg::PairNonce { .. } => {
+                return send_error(&mut tls, ErrorCode::Protocol, "unexpected pairing message").await
+            }
+            ClientMsg::PairRequest => {
+                if approve(&inner, &mut tls, &binding, &client_fp, &client_name, addr).await? {
+                    trusted = true;
+                } else {
+                    return Ok(());
+                }
             }
             _ if !trusted => return send_error(&mut tls, ErrorCode::NotTrusted, "pair with this server first").await,
             ClientMsg::ListDevices => {
@@ -371,6 +446,10 @@ async fn pair<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    if inner.blocked.is_trusted(client_fp) {
+        send_error(tls, ErrorCode::PairingRejected, "pairing rejected").await?;
+        return Ok(false);
+    }
     let pin = inner.pairing.lock().unwrap().as_ref().filter(|w| w.is_active()).map(|w| w.pin.clone());
     let Some(pin) = pin else {
         send_error(tls, ErrorCode::PairingClosed, "pairing is not open").await?;
@@ -400,24 +479,7 @@ where
         return Ok(false);
     }
 
-    let paired_at = now_unix();
-    inner.trust.add(Peer {
-        name: client_name.to_string(),
-        fingerprint: client_fp.to_string(),
-        last_addr: None,
-        paired_at,
-    })?;
-    if !inner.servers.is_trusted(client_fp) {
-        // Its own server is found via mDNS if it does not listen on the
-        // default port at this address.
-        let last_addr = SocketAddr::new(addr.ip().to_canonical(), DEFAULT_PORT).to_string();
-        inner.servers.add(Peer {
-            name: client_name.to_string(),
-            fingerprint: client_fp.to_string(),
-            last_addr: Some(last_addr),
-            paired_at,
-        })?;
-    }
+    trust_client(inner, client_name, client_fp, addr)?;
     // One successful pairing per window.
     *inner.pairing.lock().unwrap() = None;
     let own = confirm.expect("checked above").own_mac();
@@ -425,6 +487,160 @@ where
     info!(client = %client_name, "paired new client");
     (inner.events)(ServerEvent::Paired { name: client_name.to_string(), fingerprint: client_fp.to_string(), addr });
     Ok(true)
+}
+
+/// Trusts a newly paired client, both ways: it may use this computer's
+/// devices, and this computer may use its devices.
+fn trust_client(inner: &Inner, name: &str, fingerprint: &str, addr: SocketAddr) -> Result<()> {
+    let paired_at = now_unix();
+    if !inner.trust.is_trusted(fingerprint) {
+        inner.trust.add(Peer {
+            name: name.to_string(),
+            fingerprint: fingerprint.to_string(),
+            last_addr: None,
+            paired_at,
+        })?;
+    }
+    if !inner.servers.is_trusted(fingerprint) {
+        // Its own server is found via mDNS if it does not listen on the
+        // default port at this address.
+        let last_addr = SocketAddr::new(addr.ip().to_canonical(), DEFAULT_PORT).to_string();
+        inner.servers.add(Peer {
+            name: name.to_string(),
+            fingerprint: fingerprint.to_string(),
+            last_addr: Some(last_addr),
+            paired_at,
+        })?;
+    }
+    Ok(())
+}
+
+/// Runs the server side of pairing by approval: agrees on a code with the
+/// client, then waits for this computer's user. Returns whether the client
+/// is now trusted.
+async fn approve<S>(
+    inner: &Inner,
+    tls: &mut S,
+    binding: &[u8],
+    client_fp: &str,
+    client_name: &str,
+    addr: SocketAddr,
+) -> Result<bool>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    if inner.blocked.is_trusted(client_fp) {
+        send_error(tls, ErrorCode::PairingRejected, "pairing rejected").await?;
+        return Ok(false);
+    }
+    let refusal = {
+        let mut r = inner.requests.lock().unwrap();
+        let now = Instant::now();
+        r.pending.retain(|p| p.expires > now);
+        let mut refusal = None;
+        if let Some(&(n, last)) = r.failures.get(client_fp) {
+            let since = now.duration_since(last);
+            if since >= REQUEST_COOLDOWN {
+                r.failures.remove(client_fp);
+            } else if n >= MAX_REQUESTS {
+                refusal = Some(format!("try again in {} seconds", (REQUEST_COOLDOWN - since).as_secs()));
+            }
+        }
+        if r.pending.iter().any(|p| p.request.fingerprint == client_fp) || r.pending.len() >= MAX_PENDING_REQUESTS {
+            refusal = Some("a request is already waiting".into());
+        }
+        refusal
+    };
+    if let Some(message) = refusal {
+        send_error(tls, ErrorCode::TryLater, message).await?;
+        return Ok(false);
+    }
+
+    // The server commits to its nonce before it sees the client's.
+    let server_nonce = approval_nonce();
+    write_frame(tls, &ServerMsg::PairCommit { commitment: approval_commitment(&server_nonce).to_vec() }).await?;
+    let msg: ClientMsg = timeout(HANDSHAKE_TIMEOUT, read_frame(tls)).await.context("pairing timed out")??;
+    let ClientMsg::PairNonce { nonce } = msg else {
+        send_error(tls, ErrorCode::Protocol, "expected a nonce").await?;
+        return Ok(false);
+    };
+    if nonce.len() != 32 {
+        send_error(tls, ErrorCode::Protocol, "bad nonce").await?;
+        return Ok(false);
+    }
+    write_frame(tls, &ServerMsg::PairReveal { nonce: server_nonce.to_vec() }).await?;
+    let code = approval_code(binding, &nonce, &server_nonce);
+
+    // A computer this one already trusts needs no new approval.
+    if inner.trust.is_trusted(client_fp) {
+        trust_client(inner, client_name, client_fp, addr)?;
+        write_frame(tls, &ServerMsg::PairAccepted).await?;
+        return Ok(true);
+    }
+
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let id = {
+        let mut r = inner.requests.lock().unwrap();
+        r.next_id += 1;
+        let id = r.next_id;
+        let request = PairRequest {
+            id,
+            name: client_name.to_string(),
+            fingerprint: client_fp.to_string(),
+            addr,
+            code,
+            remaining: APPROVAL_TIMEOUT,
+        };
+        r.pending.push(Pending { request, expires: Instant::now() + APPROVAL_TIMEOUT, answer: Some(tx) });
+        id
+    };
+    info!(client = %client_name, %addr, "pairing request waiting for an answer");
+    // The client sends nothing while it waits: anything it does send, or
+    // closing the connection, means it gave up.
+    let answer = tokio::select! {
+        a = timeout(APPROVAL_TIMEOUT, rx) => a.ok().and_then(Result::ok),
+        _ = read_frame::<_, ClientMsg>(tls) => None,
+    };
+    {
+        let mut r = inner.requests.lock().unwrap();
+        r.pending.retain(|p| p.request.id != id);
+        if answer == Some(PairAnswer::Accept) {
+            r.failures.remove(client_fp);
+        } else {
+            let e = r.failures.entry(client_fp.to_string()).or_insert((0, Instant::now()));
+            *e = (e.0 + 1, Instant::now());
+        }
+    }
+    match answer {
+        Some(PairAnswer::Accept) => {
+            trust_client(inner, client_name, client_fp, addr)?;
+            write_frame(tls, &ServerMsg::PairAccepted).await?;
+            info!(client = %client_name, "pairing request accepted");
+            (inner.events)(ServerEvent::Paired {
+                name: client_name.to_string(),
+                fingerprint: client_fp.to_string(),
+                addr,
+            });
+            Ok(true)
+        }
+        Some(answer) => {
+            if answer == PairAnswer::Block {
+                inner.blocked.add(Peer {
+                    name: client_name.to_string(),
+                    fingerprint: client_fp.to_string(),
+                    last_addr: Some(addr.ip().to_canonical().to_string()),
+                    paired_at: now_unix(),
+                })?;
+            }
+            send_error(tls, ErrorCode::PairingRejected, "pairing rejected").await?;
+            Ok(false)
+        }
+        None => {
+            // Timed out, or the client gave up (then this write fails quietly).
+            let _ = send_error(tls, ErrorCode::PairingTimeout, "nobody answered").await;
+            Ok(false)
+        }
+    }
 }
 
 /// Builds the listing entry of an offered device for one client.

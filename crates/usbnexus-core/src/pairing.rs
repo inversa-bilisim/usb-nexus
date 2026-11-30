@@ -9,13 +9,20 @@
 //! single guess per attempt. The resulting key is used to MAC the TLS
 //! exporter value, binding the pairing to the TLS session and therefore to
 //! the two certificates that get pinned.
+//!
+//! Pairing by approval needs no PIN: the server's user accepts the request
+//! after comparing a six-digit code shown on both computers. The code comes
+//! from the TLS exporter and one random nonce from each side, the server's
+//! committed to before it sees the client's, so a man in the middle cannot
+//! try key shares or nonces until the codes of its two sessions match: a
+//! guess succeeds once in a million.
 
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Result};
 use hmac::{Hmac, Mac};
 use rand::Rng;
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use spake2::{Ed25519Group, Identity as SpakeId, Password, Spake2};
 use subtle::ConstantTimeEq;
 
@@ -104,6 +111,35 @@ impl Confirm {
     }
 }
 
+/// How long a pairing request waits for the server's user.
+pub const APPROVAL_TIMEOUT: Duration = Duration::from_secs(120);
+/// Rejected or unanswered requests after which a computer has to wait.
+pub const MAX_REQUESTS: u32 = 3;
+/// How long it waits then.
+pub const REQUEST_COOLDOWN: Duration = Duration::from_secs(600);
+
+/// A random nonce for pairing by approval.
+pub fn approval_nonce() -> [u8; 32] {
+    rand::thread_rng().gen()
+}
+
+/// The server's commitment to its nonce, sent before it sees the client's.
+pub fn approval_commitment(nonce: &[u8]) -> [u8; 32] {
+    Sha256::new().chain_update(b"usbnexus-approval-commit").chain_update(nonce).finalize().into()
+}
+
+/// The code both computers show, e.g. `482 913`.
+pub fn approval_code(binding: &[u8], client_nonce: &[u8], server_nonce: &[u8]) -> String {
+    let h = Sha256::new()
+        .chain_update(b"usbnexus-approval-code")
+        .chain_update(binding)
+        .chain_update(client_nonce)
+        .chain_update(server_nonce)
+        .finalize();
+    let n = u64::from_be_bytes(h[..8].try_into().expect("8 bytes")) % 1_000_000;
+    format!("{:03} {:03}", n / 1000, n % 1000)
+}
+
 /// A time-limited window during which a server accepts pairing requests.
 #[derive(Debug, Clone)]
 pub struct PairingWindow {
@@ -160,6 +196,16 @@ mod tests {
         let p = generate_pin();
         assert_eq!(p.len(), PIN_DIGITS);
         assert!(p.chars().all(|c| c.is_ascii_digit()));
+    }
+
+    #[test]
+    fn approval_codes() {
+        let (cn, sn) = (approval_nonce(), approval_nonce());
+        let code = approval_code(b"tls", &cn, &sn);
+        assert_eq!(code.len(), 7);
+        assert_eq!(code, approval_code(b"tls", &cn, &sn), "both sides agree");
+        assert_ne!(code, approval_code(b"other session", &cn, &sn));
+        assert_ne!(approval_commitment(&sn), approval_commitment(&cn));
     }
 
     #[test]

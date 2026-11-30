@@ -108,6 +108,9 @@ fn remote_key(code: ErrorCode) -> &'static str {
         ErrorCode::AccessDenied => "err-access-denied",
         ErrorCode::Internal => "err-internal",
         ErrorCode::Protocol => "err-protocol",
+        ErrorCode::PairingRejected => "err-pairing-rejected",
+        ErrorCode::PairingTimeout => "err-pairing-timeout",
+        ErrorCode::TryLater => "err-try-later",
     }
 }
 
@@ -124,6 +127,7 @@ pub fn describe(e: &anyhow::Error, target: Option<&str>) -> String {
                 t!("err-pairing-required", name = name.as_str(), target = target.unwrap_or(name))
             }
             ClientError::NotFound(_) => t!("err-not-found"),
+            ClientError::ApprovalUnsupported => t!("err-approval-unsupported"),
         };
     }
     if let Some(r) = e.downcast_ref::<RemoteError>() {

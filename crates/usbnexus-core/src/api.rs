@@ -13,6 +13,7 @@ use crate::access::{DeviceAccess, DeviceMode};
 use crate::client::ClientError;
 use crate::control::RemoteError;
 use crate::handover::{DeviceKind, Handover, HandoverMode};
+use crate::server::PairAnswer;
 use crate::trust::Peer;
 use crate::usage::UsageEntry;
 
@@ -72,6 +73,28 @@ pub enum Request {
     Pair {
         address: String,
         pin: String,
+    },
+    /// Asks the computer at `address` to pair without a PIN; answers as
+    /// soon as the code to compare is known (see [`OutgoingPairView`]).
+    RequestPairing {
+        address: String,
+    },
+    /// Progress of a request made with `request_pairing`.
+    PairingProgress {
+        id: u64,
+    },
+    CancelPairing {
+        id: u64,
+    },
+    /// Answers a pairing request of another computer (see
+    /// [`StatusView::pair_requests`]).
+    AnswerPairRequest {
+        id: u64,
+        answer: PairAnswer,
+    },
+    /// Lets a blocked computer ask to pair again.
+    Unblock {
+        fingerprint: String,
     },
     /// Devices shared by a paired server (by fingerprint).
     RemoteDevices {
@@ -160,6 +183,7 @@ impl ApiError {
             let code = match c {
                 ClientError::PairingRequired { .. } => "pairing_required",
                 ClientError::NotFound(_) => "not_found",
+                ClientError::ApprovalUnsupported => "approval_unsupported",
             };
             return ApiError::new(code, message);
         }
@@ -211,6 +235,9 @@ pub struct StatusView {
     pub version: String,
     pub listen: String,
     pub pairing: Option<PairingView>,
+    /// Other computers asking to pair, waiting for an answer.
+    #[serde(default)]
+    pub pair_requests: Vec<IncomingPairView>,
     /// How much the service logs (`info`, `debug`, `trace`).
     #[serde(default = "default_log_level")]
     pub log_level: String,
@@ -297,6 +324,45 @@ pub struct LocalDeviceView {
 pub struct QueueEntry {
     pub name: String,
     pub fingerprint: String,
+}
+
+/// Another computer asking to pair with this one.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct IncomingPairView {
+    pub id: u64,
+    pub name: String,
+    pub fingerprint: String,
+    pub address: String,
+    /// Shown on both computers; the user compares them before accepting.
+    pub code: String,
+    pub remaining_secs: u64,
+}
+
+/// A pairing request this computer made.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OutgoingPairView {
+    pub id: u64,
+    /// The code to compare, once known.
+    pub code: Option<String>,
+    pub server_name: Option<String>,
+    #[serde(flatten)]
+    pub state: OutgoingPairState,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum OutgoingPairState {
+    Waiting {
+        remaining_secs: u64,
+    },
+    Accepted {
+        peer: Peer,
+    },
+    /// `error.code`: `pairing_rejected`, `pairing_timeout`, `try_later`,
+    /// `approval_unsupported` (use a PIN), or a connection error.
+    Failed {
+        error: ApiError,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -410,6 +476,9 @@ pub struct PeersView {
     pub servers: Vec<Peer>,
     /// Clients allowed to use this computer's devices.
     pub clients: Vec<Peer>,
+    /// Computers whose pairing requests are refused.
+    #[serde(default)]
+    pub blocked: Vec<Peer>,
 }
 
 /// Address of the system service: `$USBNEXUS_SOCKET`, or the platform

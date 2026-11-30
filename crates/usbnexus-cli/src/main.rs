@@ -841,11 +841,22 @@ async fn pair(ctx: &Ctx, server: &str, pin: Option<String>) -> Result<()> {
         Err(e) if matches!(e.downcast_ref::<ClientError>(), Some(ClientError::PairingRequired { .. })) => {}
         Err(e) => return Err(e),
     }
-    let pin = match pin {
-        Some(p) => p,
-        None => tokio::task::spawn_blocking(prompt_pin).await??,
+    let s = match pin {
+        Some(pin) => client::connect(&cfg, &addr, Some(&pin)).await?,
+        // Without a PIN, ask the other computer's user to accept; servers
+        // too old for that get the PIN after all.
+        None => match client::request_pairing(&cfg, &addr, |code, name| {
+            println!("{}", t!("pair-waiting", name = name, code = code));
+        })
+        .await
+        {
+            Err(e) if matches!(e.downcast_ref::<ClientError>(), Some(ClientError::ApprovalUnsupported)) => {
+                let pin = tokio::task::spawn_blocking(prompt_pin).await??;
+                client::connect(&cfg, &addr, Some(&pin)).await?
+            }
+            r => r?,
+        },
     };
-    let s = client::connect(&cfg, &addr, Some(&pin)).await?;
     println!("{}", t!("pair-ok", name = s.server_name, fp = short_fingerprint(&s.server_fingerprint)));
     Ok(())
 }

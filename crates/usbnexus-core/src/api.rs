@@ -88,6 +88,13 @@ pub enum Request {
         #[serde(alias = "busid")]
         device: String,
     },
+    /// Pauses an attachment (the device is let go and not attached again,
+    /// also after a restart) or resumes it.
+    SetAttachmentPaused {
+        server: String,
+        device: String,
+        paused: bool,
+    },
     Attachments,
     Peers,
     Forget {
@@ -348,6 +355,8 @@ pub enum AttachState {
     },
     /// Detached on this computer (device removed or detached by the OS).
     Stopped,
+    /// Paused by the user; kept, but not attached until resumed.
+    Paused,
     Failed {
         error: ApiError,
     },

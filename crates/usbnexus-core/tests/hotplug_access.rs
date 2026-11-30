@@ -212,6 +212,17 @@ async fn devices_come_and_go_and_access_is_enforced() {
     let att = wait_for(&b, attached).await;
     assert_eq!(att.busid.as_deref(), Some("3-2"));
 
+    // Paused: the device is let go but stays listed, also in the saved
+    // configuration; resuming attaches it again.
+    let pause = |paused| Request::SetAttachmentPaused { server: server.clone(), device: STICK.into(), paused };
+    let _: () = call(&b, pause(true)).await;
+    let att: Vec<AttachmentView> = call(&b, Request::Attachments).await;
+    assert_eq!(att.len(), 1);
+    assert!(matches!(att[0].state, AttachState::Paused), "{att:?}");
+    assert!(std::fs::read_to_string(dir_b.path().join("config.json")).unwrap().contains("\"paused\": true"));
+    let _: () = call(&b, pause(false)).await;
+    wait_for(&b, attached).await;
+
     // Limited to selected computers (none yet): B loses the device at once
     // and sees "no permission".
     for device in [STICK, RECEIVER] {

@@ -119,6 +119,9 @@ struct SavedAttachment {
     /// Device name as listed by the server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     name: Option<String>,
+    /// Paused by the user: not attached until resumed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    paused: bool,
 }
 
 /// (server fingerprint, device identity)
@@ -388,7 +391,7 @@ impl Daemon {
         }
         *daemon.inner.poller.lock().unwrap() = Some(daemon.spawn_poller());
         if daemon.roles().client {
-            for a in saved {
+            for a in saved.iter().filter(|a| !a.paused) {
                 daemon.spawn_attachment(&a.server, &a.device);
             }
         }
@@ -455,7 +458,7 @@ impl Daemon {
         self.save()?;
         if !old.client && roles.client {
             let saved = self.inner.config.lock().unwrap().attachments.clone();
-            for a in saved {
+            for a in saved.iter().filter(|a| !a.paused) {
                 self.spawn_attachment(&a.server, &a.device);
             }
         }
@@ -694,16 +697,42 @@ impl Daemon {
         }
     }
 
-    /// Devices of `server` attached (or being attached) here.
+    /// Devices of `server` attached (or being attached, or paused) here.
     fn attached_here(&self, server: &str) -> Vec<String> {
-        self.inner
+        let mut out: Vec<String> = self
+            .inner
             .attachments
             .lock()
             .unwrap()
             .iter()
             .filter(|((s, _), slot)| s == server && !matches!(*slot.state.lock().unwrap(), AttachState::Stopped))
             .map(|((_, d), _)| d.clone())
-            .collect()
+            .collect();
+        let config = self.inner.config.lock().unwrap();
+        out.extend(config.attachments.iter().filter(|a| a.server == server && a.paused).map(|a| a.device.clone()));
+        out
+    }
+
+    /// Pauses (lets the device go, keeps the entry) or resumes an attachment.
+    fn set_paused(&self, server: &str, device: &str, paused: bool) -> Result<()> {
+        {
+            let mut cfg = self.inner.config.lock().unwrap();
+            let Some(a) = cfg.attachments.iter_mut().find(|a| a.server == server && a.device == device) else {
+                return Err(ApiError::new("not_found", "no such attachment").into());
+            };
+            a.paused = paused;
+        }
+        self.save()?;
+        if paused {
+            if let Some(slot) = self.inner.attachments.lock().unwrap().remove(&(server.to_string(), device.to_string()))
+            {
+                // Dropping the relay closes the socket; the OS detaches the device.
+                slot.task.abort();
+            }
+        } else if self.roles().client {
+            self.spawn_attachment(server, device);
+        }
+        Ok(())
     }
 
     /// (Re)starts or stops the web interface according to the settings.
@@ -1024,12 +1053,14 @@ impl Daemon {
                 }
                 {
                     let mut cfg = inner.config.lock().unwrap();
-                    if !cfg.attachments.iter().any(|a| a.server == server && a.device == device) {
-                        cfg.attachments.push(SavedAttachment {
+                    match cfg.attachments.iter_mut().find(|a| a.server == server && a.device == device) {
+                        Some(a) => a.paused = false,
+                        None => cfg.attachments.push(SavedAttachment {
                             server: server.clone(),
                             device: device.clone(),
                             name: None,
-                        });
+                            paused: false,
+                        }),
                     }
                 }
                 self.save()?;
@@ -1038,6 +1069,10 @@ impl Daemon {
             }
             Request::Detach { server, device } => {
                 self.remove_attachment(&server, &device)?;
+                ok(())
+            }
+            Request::SetAttachmentPaused { server, device, paused } => {
+                self.set_paused(&server, &device, paused)?;
                 ok(())
             }
             Request::Attachments => {
@@ -1059,11 +1094,23 @@ impl Daemon {
                         }
                     })
                     .collect();
-                let names: HashMap<(String, String), String> = inner
-                    .config
-                    .lock()
-                    .unwrap()
-                    .attachments
+                drop(map);
+                let saved = inner.config.lock().unwrap().attachments.clone();
+                // Paused attachments have no running task.
+                for a in saved.iter().filter(|a| a.paused) {
+                    let ids = DeviceId::parse(&a.device).ids();
+                    views.push(AttachmentView {
+                        server_name: inner.client.trust.get(&a.server).map(|p| p.name).unwrap_or_default(),
+                        server: a.server.clone(),
+                        device: a.device.clone(),
+                        busid: None,
+                        name: None,
+                        vendor_id: ids.map(|i| i.0),
+                        product_id: ids.map(|i| i.1),
+                        state: AttachState::Paused,
+                    });
+                }
+                let names: HashMap<(String, String), String> = saved
                     .iter()
                     .filter_map(|a| Some(((a.server.clone(), a.device.clone()), a.name.clone()?)))
                     .collect();

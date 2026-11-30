@@ -31,7 +31,7 @@ installers. The GitHub repository is `inversa-bilisim/usb-nexus` (moved from
 | `crates/usbnexus-cli` | `usbnexus` binary (CLI, daemon, Windows service) |
 | `apps/desktop` | Tauri 2 app; `ui/` is plain HTML/CSS/JS shared with the web UI (`web.js` = browser shim) |
 | `packaging/{linux,windows,macos}` | systemd/sysusers + deb/rpm scripts (one `.deb` from `linux/tauri.bundle.json`, two `.rpm`); NSIS hooks + VBoxUSB drivers; launchd + pkg |
-| `.github/workflows` | `ci.yml` (fmt, clippy -D warnings, tests on Linux/Windows/macOS), `release.yml` (packages on `v*` tags) |
+| `.github/workflows` | `ci.yml` (fmt, clippy -D warnings, tests on Linux/Windows), `release.yml` (packages on `v*` tags; no macOS since 0.1.2, owner 2026-11-30: runners rarely start, no Mac to test; `.pkg` by hand) |
 
 Windows client needs usbip-win2 ≥ 0.9.7.6 (`attach --once`); its installer is
 downloaded by `packaging/windows/fetch-usbip-win2.ps1` (release CI) and offered

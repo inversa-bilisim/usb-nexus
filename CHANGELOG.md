@@ -18,6 +18,10 @@ the Turkish part after the `---` line of each version.
   runs only the service, install the binary and the service by hand
   (packaging/linux/README.md).
 - Fedora/RHEL/openSUSE stay two `.rpm` packages, installed together.
+- No macOS package any more in the releases; build it on a Mac with
+  `packaging/macos/build-pkg.sh` if needed.
+- Desktop app: exporting the history as CSV now works (a save dialog
+  opens).
 
 ---
 
@@ -31,6 +35,10 @@ the Turkish part after the `---` line of each version.
 - Paket GTK ve WebKitGTK'yı da kurar; yalnızca hizmeti çalıştıran ekransız
   bir sunucuda ikili ve hizmet elle kurulur (packaging/linux/README.tr.md).
 - Fedora/RHEL/openSUSE'de iki `.rpm` paketi kalıyor, birlikte kurulur.
+- Sürümlerde artık macOS paketi yok; gerekirse bir Mac'te
+  `packaging/macos/build-pkg.sh` ile üretilir.
+- Masaüstü uygulaması: geçmişi CSV olarak dışa aktarma artık çalışıyor
+  (kaydetme penceresi açılır).
 
 ## 0.1.1
 

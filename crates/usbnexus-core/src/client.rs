@@ -31,7 +31,11 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 pub struct ClientConfig {
     pub name: String,
     pub identity: Identity,
+    /// Servers this computer may use.
     pub trust: TrustStore,
+    /// Computers that may use this computer's devices. Pairing works both
+    /// ways: a server paired with a PIN is added here as well.
+    pub clients: TrustStore,
 }
 
 /// Errors callers may want to handle specifically.
@@ -126,12 +130,21 @@ pub async fn connect(cfg: &ClientConfig, addr: &str, pin: Option<&str>) -> Resul
         if !confirm.verify_peer(&mac) {
             return Err(remote(ErrorCode::PairingFailed, "server confirmation invalid".into()));
         }
+        let paired_at = now_unix();
         cfg.trust.add(Peer {
             name: server_name.clone(),
             fingerprint: server_fp.clone(),
             last_addr: Some(addr.clone()),
-            paired_at: now_unix(),
+            paired_at,
         })?;
+        if !cfg.clients.is_trusted(&server_fp) {
+            cfg.clients.add(Peer {
+                name: server_name.clone(),
+                fingerprint: server_fp.clone(),
+                last_addr: None,
+                paired_at,
+            })?;
+        }
         info!(server = %server_name, "paired with server");
     } else {
         cfg.trust.set_last_addr(&server_fp, &addr)?;

@@ -24,7 +24,7 @@ use crate::identity::Identity;
 use crate::pairing::{PairingWindow, Pake, Role};
 use crate::relay::{relay, Activity, Watched};
 use crate::trust::{now_unix, Peer, TrustStore};
-use crate::{tls, CONTROL_VERSION};
+use crate::{tls, CONTROL_VERSION, DEFAULT_PORT};
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(120);
@@ -39,7 +39,11 @@ const HANDOVER_CHECK: Duration = Duration::from_secs(1);
 pub struct ServerConfig {
     pub name: String,
     pub identity: Identity,
+    /// Clients that may use this server.
     pub trust: TrustStore,
+    /// Servers this computer may use as a client. Pairing works both ways:
+    /// a client that pairs with the PIN is added here as well.
+    pub servers: TrustStore,
     pub backend: Arc<dyn ExportBackend>,
 }
 
@@ -130,6 +134,7 @@ struct Inner {
     fingerprint: String,
     acceptor: TlsAcceptor,
     trust: TrustStore,
+    servers: TrustStore,
     backend: Arc<dyn ExportBackend>,
     pairing: Mutex<Option<PairingWindow>>,
     /// Device identity -> the client using it. Lock before `queues`.
@@ -156,6 +161,7 @@ impl Server {
                 fingerprint: cfg.identity.fingerprint(),
                 acceptor,
                 trust: cfg.trust,
+                servers: cfg.servers,
                 backend: cfg.backend,
                 pairing: Mutex::new(None),
                 in_use: Mutex::new(HashMap::new()),
@@ -394,12 +400,24 @@ where
         return Ok(false);
     }
 
+    let paired_at = now_unix();
     inner.trust.add(Peer {
         name: client_name.to_string(),
         fingerprint: client_fp.to_string(),
         last_addr: None,
-        paired_at: now_unix(),
+        paired_at,
     })?;
+    if !inner.servers.is_trusted(client_fp) {
+        // Its own server is found via mDNS if it does not listen on the
+        // default port at this address.
+        let last_addr = SocketAddr::new(addr.ip().to_canonical(), DEFAULT_PORT).to_string();
+        inner.servers.add(Peer {
+            name: client_name.to_string(),
+            fingerprint: client_fp.to_string(),
+            last_addr: Some(last_addr),
+            paired_at,
+        })?;
+    }
     // One successful pairing per window.
     *inner.pairing.lock().unwrap() = None;
     let own = confirm.expect("checked above").own_mac();

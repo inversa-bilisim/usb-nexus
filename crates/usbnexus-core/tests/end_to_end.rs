@@ -128,17 +128,21 @@ struct Fixture {
     server: Server,
     export: Arc<MockExport>,
     server_trust: TrustStore,
+    /// Servers the server computer may use (filled by pairing in reverse).
+    server_servers: TrustStore,
     addr: String,
     client: ClientConfig,
 }
 
 async fn start() -> Fixture {
     let server_trust = TrustStore::in_memory();
+    let server_servers = TrustStore::in_memory();
     let export = Arc::new(MockExport::default());
     let server = Server::new(ServerConfig {
         name: "test-server".into(),
         identity: Identity::generate("test-server").unwrap(),
         trust: server_trust.clone(),
+        servers: server_servers.clone(),
         backend: export.clone(),
     })
     .unwrap();
@@ -150,8 +154,9 @@ async fn start() -> Fixture {
         name: "test-client".into(),
         identity: Identity::generate("test-client").unwrap(),
         trust: TrustStore::in_memory(),
+        clients: TrustStore::in_memory(),
     };
-    Fixture { server, export, server_trust, addr, client }
+    Fixture { server, export, server_trust, server_servers, addr, client }
 }
 
 fn remote_code(e: &anyhow::Error) -> Option<ErrorCode> {
@@ -176,6 +181,8 @@ async fn pairing_flow() {
     assert_eq!(remote_code(&e), Some(ErrorCode::PairingFailed));
     assert!(f.client.trust.peers().is_empty());
     assert!(f.server_trust.peers().is_empty());
+    assert!(f.client.clients.peers().is_empty());
+    assert!(f.server_servers.peers().is_empty());
 
     // Correct PIN pairs both directions and closes the window.
     let mut s = client::connect(&f.client, &f.addr, Some("123-456")).await.unwrap();
@@ -183,6 +190,11 @@ async fn pairing_flow() {
     assert!(f.client.trust.is_trusted(f.server.fingerprint()));
     assert!(f.server_trust.is_trusted(&f.client.identity.fingerprint()));
     assert!(!f.server.pairing_open());
+    // ...and the other way round: each computer may use the other's devices.
+    assert!(f.client.clients.is_trusted(f.server.fingerprint()));
+    let back = f.server_servers.get(&f.client.identity.fingerprint()).unwrap();
+    assert_eq!(back.name, "test-client");
+    assert_eq!(back.last_addr.as_deref(), Some("127.0.0.1:3241"));
     let devices = s.list().await.unwrap();
     assert_eq!(devices.len(), 1);
     assert_eq!(devices[0].product.as_deref(), Some("Mock"));
@@ -409,6 +421,7 @@ async fn busy_devices_queue_and_idle_ones_are_handed_over() {
         name: "second-client".into(),
         identity: Identity::generate("second-client").unwrap(),
         trust: TrustStore::in_memory(),
+        clients: TrustStore::in_memory(),
     };
     f.server.open_pairing_with_pin("888888", Duration::from_secs(60));
     client::connect(&second, &f.addr, Some("888888")).await.unwrap();

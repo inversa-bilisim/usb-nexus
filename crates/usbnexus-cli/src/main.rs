@@ -238,7 +238,12 @@ impl Ctx {
     }
 
     fn client_config(&self) -> Result<ClientConfig> {
-        Ok(ClientConfig { name: self.name.clone(), identity: self.identity()?, trust: self.servers()? })
+        Ok(ClientConfig {
+            name: self.name.clone(),
+            identity: self.identity()?,
+            trust: self.servers()?,
+            clients: self.clients()?,
+        })
     }
 }
 

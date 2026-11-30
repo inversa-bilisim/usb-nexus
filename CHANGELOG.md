@@ -4,6 +4,30 @@ The section for a version tag becomes the text of its GitHub release
 (`release.yml` copies it into the draft). Keep the English part first and
 the Turkish part after the `---` line of each version.
 
+## Unreleased
+
+- **Pairing works both ways.** Pairing two computers once with a PIN now
+  lets each use the other's shared devices (access settings still apply).
+  Until now the computer that typed the PIN could use the other's devices
+  but not the other way round, which needed a second pairing. Computers
+  paired with an older version keep their one-way pairing; pair them again
+  from the other side if needed.
+- Desktop app and web interface: after pairing, the other computer's
+  devices open right away. Before, the computer kept its "Pair" button
+  until the app was restarted.
+
+---
+
+- **Eşleştirme iki yönlü.** İki bilgisayar bir kez PIN ile eşleştirildiğinde
+  artık her biri diğerinin paylaştığı cihazları kullanabiliyor (erişim
+  ayarları yine geçerli). Şimdiye kadar yalnızca PIN'i giren bilgisayar
+  diğerinin cihazlarını kullanabiliyordu; tersi için ikinci bir eşleştirme
+  gerekiyordu. Eski sürümle eşleştirilmiş bilgisayarlar tek yönlü kalır;
+  gerekirse diğer taraftan bir kez daha eşleştirin.
+- Masaüstü uygulaması ve web arayüzü: eşleştirmeden sonra diğer
+  bilgisayarın cihazları hemen açılıyor. Önceden bilgisayar, uygulama
+  yeniden açılana kadar "Eşleştir" düğmesiyle kalıyordu.
+
 ## 0.1.2
 
 - **Linux (Debian/Ubuntu): one package.** The desktop app, the service and

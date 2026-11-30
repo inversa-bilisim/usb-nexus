@@ -74,6 +74,17 @@ node --check apps/desktop/ui/app.js apps/desktop/ui/web.js
   An attachment saved by bus id is re-keyed when the server reports the id
   (`ServerMsg::Imported::id`).
 
+### Pairing works both ways (owner, 2026-11-30)
+- One PIN pairing makes each computer trust the other as client and as
+  server: `client::connect` also adds the server to `ClientConfig::clients`
+  (trusted-clients), the server's `pair` also adds the client to
+  `ServerConfig::servers` (trusted-servers, `last_addr` = its IP with
+  `DEFAULT_PORT`, mDNS otherwise). Access control still decides who may
+  use which device. Peers paired one way by 0.1.2 or older are not
+  upgraded; pairing again in the missing direction fixes them.
+- Reason: the owner paired Windows with the Debian PIN and expected the
+  Debian side to see Windows' mouse.
+
 ### Access control and usage log
 - `access.rs`: `Policy` (open/restricted, `None` in config until chosen →
   open) and per-device `DeviceAccess` (default/open/selected + allowed

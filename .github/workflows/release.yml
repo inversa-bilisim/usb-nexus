@@ -100,11 +100,35 @@ jobs:
           ' CHANGELOG.md > notes.md
           if [ ! -s notes.md ]; then echo "No CHANGELOG.md section for $version" > notes.md; fi
           cat notes.md
+      # The service installs updates only with a valid signature whose
+      # trusted comment names the file (crates/usbnexus-core/src/update.rs).
+      # Files are renamed first the way GitHub names assets (spaces -> dots).
+      - name: Sign the packages
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+        run: |
+          if [ -z "$MINISIGN_SECRET_KEY" ]; then
+            echo "::error::The MINISIGN_SECRET_KEY secret is missing: updates need signed packages."
+            exit 1
+          fi
+          sudo apt-get update
+          sudo apt-get install -y minisign
+          key="$RUNNER_TEMP/minisign.key"
+          (umask 077; printf '%s\n' "$MINISIGN_SECRET_KEY" > "$key")
+          find dist -type f ! -name '*.minisig' -print0 | while IFS= read -r -d '' f; do
+            dir=$(dirname "$f")
+            name=$(basename "$f" | tr ' ' '.')
+            [ "$dir/$name" = "$f" ] || mv "$f" "$dir/$name"
+            minisign -S -s "$key" -m "$dir/$name" -x "$dir/$name.minisig" -t "file:$name" < /dev/null
+          done
+          rm -f "$key"
+          find dist -type f | sort
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
           name: USB Nexus ${{ inputs.tag || github.ref_name }}
           body_path: notes.md
           draft: true
-          prerelease: true
+          # v1.2.3 is a release, v1.2.3-beta.1 a test version.
+          prerelease: ${{ contains(inputs.tag || github.ref_name, '-') }}
           files: dist/**/*

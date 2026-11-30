@@ -521,7 +521,13 @@ function pairDialog(name, address) {
           const peer = await api("pair", { address: addr.value.trim(), pin: pin.value.replace(/\D/g, "") });
           close();
           toast(t("gui-pair-done", { name: (peer && peer.name) || name || addr.value }));
-          refresh();
+          if (peer && peer.fingerprint) {
+            // The network page is not redrawn by the periodic refresh, so it
+            // would keep offering "Pair"; show the new server's devices instead.
+            for (const d of lastDiscovery || []) if (d.fingerprint === peer.fingerprint) d.paired = true;
+            if (state.view === "network") state.remote = { fingerprint: peer.fingerprint, name: peer.name };
+          }
+          render();
         } catch (err) {
           if (!(err instanceof ServiceDown)) errorEl.textContent = errorText(err);
           submit.disabled = false;

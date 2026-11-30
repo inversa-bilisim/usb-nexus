@@ -636,9 +636,17 @@ select {
   color: var(--muted);
 }
 
+.copy-line {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 18px;
+}
+
 .down code {
   display: inline-block;
-  margin: 4px 0 18px;
+  user-select: all;
   padding: 6px 10px;
   border-radius: 8px;
   background: var(--surface-2);

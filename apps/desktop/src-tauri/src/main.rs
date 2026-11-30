@@ -70,9 +70,7 @@ async fn forward(_request: &Request) -> Result<serde_json::Value, ApiError> {
 async fn grant_access() -> Result<(), ApiError> {
     #[cfg(target_os = "linux")]
     {
-        let user = std::env::var("USER")
-            .or_else(|_| std::env::var("LOGNAME"))
-            .map_err(|_| ApiError::new("other", "cannot determine the user name"))?;
+        let user = current_user().ok_or_else(|| ApiError::new("other", "cannot determine the user name"))?;
         // The service binary sits next to this one (/usr/bin) or on PATH.
         let sibling = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("usbnexus")));
         let usbnexus = sibling.filter(|p| p.is_file()).unwrap_or_else(|| std::path::PathBuf::from("usbnexus"));
@@ -96,10 +94,16 @@ async fn grant_access() -> Result<(), ApiError> {
     }
 }
 
+/// Name of the user running the app, for the "allow this user" command.
+fn current_user() -> Option<String> {
+    std::env::var("USER").or_else(|_| std::env::var("LOGNAME")).or_else(|_| std::env::var("USERNAME")).ok()
+}
+
 #[derive(Serialize)]
 struct UiStrings {
     /// Operating system (`linux`, `windows`, `macos`), for platform-specific hints.
     os: &'static str,
+    user: Option<String>,
     lang: &'static str,
     languages: Vec<(&'static str, &'static str)>,
     messages: BTreeMap<String, String>,
@@ -111,6 +115,7 @@ fn ui_strings(lang: Option<String>) -> UiStrings {
     let lang = usbnexus_i18n::detect(lang.as_deref());
     UiStrings {
         os: std::env::consts::OS,
+        user: current_user(),
         lang,
         languages: usbnexus_i18n::languages(),
         messages: usbnexus_i18n::templates(lang),

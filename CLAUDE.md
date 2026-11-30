@@ -200,6 +200,11 @@ node --check apps/desktop/ui/app.js apps/desktop/ui/web.js
 - Socket permission: the app maps EACCES to `permission_denied` and shows
   an "allow this user" button (`pkexec usbnexus allow-user USER`: usermod
   + setfacl on the socket for immediate effect).
+  The packages pull in `acl` (setfacl) and pkexec (deb: `pkexec |
+  policykit-1`, rpm recommends `polkit`): on a Debian 12 test without
+  `acl` the button only worked after a reboot. The page shows the real
+  user name with a copy button, and says "log in again" when access is
+  still denied after the button.
 
 ### Local certificate trust, tray icon, autostart (implemented 2026-09-27; not yet tried)
 - `web::trust_locally` adds `web-cert.der` to the machine's trusted root

@@ -4,7 +4,7 @@
     "targets": ["deb", "rpm"],
     "linux": {
       "deb": {
-        "depends": ["libc6 (>= 2.34)", "systemd"],
+        "depends": ["libc6 (>= 2.34)", "systemd", "acl", "pkexec | policykit-1"],
         "conflicts": ["usbnexus"],
         "replaces": ["usbnexus"],
         "section": "net",

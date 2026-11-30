@@ -37,6 +37,7 @@ function t(id, args = {}) {
 async function loadStrings(lang) {
   const s = await invoke("ui_strings", { lang: lang || null });
   state.os = s.os;
+  state.user = s.user || null;
   state.lang = s.lang;
   state.languages = s.languages;
   state.messages = s.messages;
@@ -1346,15 +1347,18 @@ function rolesForm(current) {
 // This user may not use the service's socket (Linux: not in the usbnexus
 // group). On Linux a button fixes it through polkit.
 function pageServicePermission() {
+  const command = "sudo usbnexus allow-user " + (state.user || t("gui-service-denied-user"));
   const grant = h("button", { class: "btn primary" }, t("gui-grant-access"));
   grant.onclick = () =>
     act(async () => {
       grant.disabled = true;
       try {
         await invoke("grant_access");
-        toast(t("gui-grant-access-done"));
         state.serviceDown = false;
         await refresh();
+        // Without setfacl the new group membership only counts after the
+        // next login.
+        toast(state.serviceDown ? t("allow-user-relogin") : t("gui-grant-access-done"));
       } finally {
         grant.disabled = false;
       }
@@ -1366,9 +1370,23 @@ function pageServicePermission() {
     h("h1", {}, t("gui-service-denied-title")),
     h("p", {}, t("gui-service-denied-body")),
     h("p", {}, t("gui-service-denied-command")),
-    h("code", {}, "sudo usbnexus allow-user " + t("gui-service-denied-user")),
+    h(
+      "div",
+      { class: "copy-line" },
+      h("code", {}, command),
+      h("button", { class: "btn", onclick: () => copyText(command) }, t("gui-copy")),
+    ),
     h("div", {}, state.os === "linux" ? grant : null, " ", h("button", { class: "btn", onclick: () => refresh() }, t("gui-retry"))),
   );
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(t("gui-copied"));
+  } catch (err) {
+    toast(errorText(err), "error");
+  }
 }
 
 function pageServiceDown() {

@@ -15,6 +15,9 @@ the Turkish part after the `---` line of each version.
 - Desktop app and web interface: after pairing, the other computer's
   devices open right away. Before, the computer kept its "Pair" button
   until the app was restarted.
+- Linux: the "allow this user" button works at once (the package now
+  installs `acl` and `pkexec`); the command shown next to it carries the
+  real user name and can be copied.
 
 ---
 
@@ -27,6 +30,9 @@ the Turkish part after the `---` line of each version.
 - Masaüstü uygulaması ve web arayüzü: eşleştirmeden sonra diğer
   bilgisayarın cihazları hemen açılıyor. Önceden bilgisayar, uygulama
   yeniden açılana kadar "Eşleştir" düğmesiyle kalıyordu.
+- Linux: "Bu kullanıcıya izin ver" düğmesi hemen etkili oluyor (paket artık
+  `acl` ve `pkexec` paketlerini de kuruyor); yanındaki komut gerçek
+  kullanıcı adını içeriyor ve kopyalanabiliyor.
 
 ## 0.1.2
 

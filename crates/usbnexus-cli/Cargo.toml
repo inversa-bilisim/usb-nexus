@@ -48,9 +48,13 @@ assets = [
 
 [package.metadata.generate-rpm.requires]
 systemd = "*"
+# setfacl: "usbnexus allow-user" lets a user in at once, without a new login.
+acl = "*"
 
 # Fedora/RHEL keep the usbip-host and vhci-hcd kernel modules here; dnf
 # installs weak dependencies by default (openSUSE has no such package and
 # ignores it).
 [package.metadata.generate-rpm.recommends]
 kernel-modules-extra = "*"
+# pkexec, for the desktop app's "allow this user" button.
+polkit = "*"

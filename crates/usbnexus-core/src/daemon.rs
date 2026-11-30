@@ -4,7 +4,7 @@
 //! The USB Nexus service: one long-running process that shares local devices,
 //! keeps remote devices attached, and answers the local API.
 //!
-//! Its settings (shared devices, access policy, attachments) are saved in
+//! Its settings (shared devices and who may use them, attachments) are saved in
 //! `config.json` in the state directory and restored on start-up, so shares
 //! and attachments survive reboots. Configurations of older versions, which
 //! refer to devices by bus id, are migrated as the devices are seen.
@@ -23,7 +23,7 @@ use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 use tracing::{debug, warn};
 
-use crate::access::Policy;
+use crate::access::{DeviceAccess, DeviceMode, Policy};
 use crate::api::{
     ApiError, AttachState, AttachmentView, DiscoveredView, LocalDeviceView, PairingView, PeersView, QueueEntry,
     RemoteDeviceView, Request, Response, Roles, SetupIssue, StatusView, UsageView, WebStatusView,
@@ -78,8 +78,9 @@ struct Config {
     /// Shared devices (older versions saved bus ids).
     #[serde(default)]
     shared: Vec<SharedDevice>,
-    /// Server-wide access policy; `None` until chosen (then: open).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Server-wide access policy of 0.1.x; migrated into the devices'
+    /// own settings at start-up and not written again.
+    #[serde(default, skip_serializing)]
     policy: Option<Policy>,
     #[serde(default)]
     attachments: Vec<SavedAttachment>,
@@ -292,11 +293,18 @@ impl Daemon {
         let clients = TrustStore::load(&opts.state_dir.join("trusted-clients.json"))?;
         let servers = TrustStore::load(&opts.state_dir.join("trusted-servers.json"))?;
         let config_path = opts.state_dir.join("config.json");
-        let config = read_config(&config_path)?;
+        let mut config = read_config(&config_path)?;
+        // 0.1.x: a restricted server-wide policy becomes the setting of each
+        // device that followed it.
+        if let Some(policy) = config.policy.take() {
+            for s in &mut config.shared {
+                s.access.migrate(policy);
+            }
+            write_config(&config_path, &config)?;
+        }
         let usage = Arc::new(UsageLog::open(&opts.state_dir.join("usage.log"), config.usage_retention_days));
 
-        let export =
-            Arc::new(SharedExport::new(opts.host.clone(), config.shared.clone(), config.policy.unwrap_or_default()));
+        let export = Arc::new(SharedExport::new(opts.host.clone(), config.shared.clone()));
         let events = {
             let (log, forward) = (usage.clone(), opts.events.clone());
             // A client waiting for permission asks again and again; its
@@ -769,7 +777,6 @@ impl Daemon {
         let inner = &self.inner;
         let (connected, resolved) = inner.export.snapshot()?;
         let sessions = inner.server.sessions();
-        let policy = inner.export.policy();
         // Sharing state of one device: access, whether everyone may use it,
         // who does (and since when) and who waits.
         let shared_view = |id: &DeviceId, shared: Option<&SharedDevice>, kind: Option<DeviceKind>| {
@@ -792,7 +799,7 @@ impl Daemon {
             };
             (
                 shared.map(|s| s.access.clone()),
-                shared.is_some_and(|s| s.access.is_open(policy)),
+                shared.is_some_and(|s| s.access.is_open()),
                 session.map(|s| s.client.clone()),
                 session.map(|s| s.fingerprint.clone()),
                 session.and_then(|s| s.since.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()),
@@ -873,11 +880,10 @@ impl Daemon {
             Request::Status => {
                 // One lock: a guard taken inside the struct expression lives
                 // until its end, so locking twice there would deadlock.
-                let (roles, policy_chosen, log_level) = {
+                let (roles, log_level) = {
                     let config = inner.config.lock().unwrap();
                     (
                         config.roles.unwrap_or_default(),
-                        config.policy.is_some(),
                         config.log_level.clone().unwrap_or_else(crate::api::default_log_level),
                     )
                 };
@@ -895,22 +901,18 @@ impl Daemon {
                         .server
                         .pairing()
                         .map(|(pin, left)| PairingView { pin, remaining_secs: left.as_secs() }),
-                    policy: inner.export.policy(),
-                    policy_chosen,
                     log_level,
                 })
             }
             Request::LocalDevices => ok(self.local_devices()?),
-            Request::SetShared { device, shared } => {
-                if inner.export.set_shared(&device, shared)? {
+            Request::SetShared { device, shared, access, allowed } => {
+                let access = match access {
+                    Some(DeviceMode::Selected) => DeviceAccess::only(allowed.unwrap_or_default()),
+                    _ => DeviceAccess::everyone(),
+                };
+                if inner.export.share_with(&device, shared, access)? {
                     self.shares_changed()?;
                 }
-                ok(())
-            }
-            Request::SetPolicy { policy } => {
-                inner.export.set_policy(policy);
-                inner.config.lock().unwrap().policy = Some(policy);
-                self.shares_changed()?;
                 ok(())
             }
             Request::SetDeviceAccess { device, mode, allowed } => {

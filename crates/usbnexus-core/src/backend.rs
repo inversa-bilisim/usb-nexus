@@ -17,7 +17,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use usbnexus_proto::DeviceInfo;
 
-use crate::access::{DeviceAccess, Policy};
+use crate::access::DeviceAccess;
 use crate::device_id::DeviceId;
 use crate::handover::{DeviceKind, Handover};
 
@@ -211,7 +211,6 @@ pub const SETTLE_TIME: Duration = Duration::from_secs(3);
 
 struct ShareState {
     shared: Vec<SharedDevice>,
-    policy: Policy,
     /// Where each shared device was plugged in at the last refresh.
     ports: HashMap<DeviceId, String>,
 }
@@ -221,8 +220,8 @@ fn not_shared(what: &str) -> anyhow::Error {
 }
 
 impl SharedExport {
-    pub fn new(host: Arc<dyn DeviceHost>, shared: impl IntoIterator<Item = SharedDevice>, policy: Policy) -> Self {
-        let state = ShareState { shared: shared.into_iter().collect(), policy, ports: HashMap::new() };
+    pub fn new(host: Arc<dyn DeviceHost>, shared: impl IntoIterator<Item = SharedDevice>) -> Self {
+        let state = ShareState { shared: shared.into_iter().collect(), ports: HashMap::new() };
         SharedExport {
             host: std::sync::RwLock::new(host),
             state: Mutex::new(state),
@@ -278,14 +277,6 @@ impl SharedExport {
     /// The shared devices, in the order they were shared.
     pub fn shared(&self) -> Vec<SharedDevice> {
         self.state.lock().unwrap().shared.clone()
-    }
-
-    pub fn policy(&self) -> Policy {
-        self.state.lock().unwrap().policy
-    }
-
-    pub fn set_policy(&self, policy: Policy) {
-        self.state.lock().unwrap().policy = policy;
     }
 
     /// Every connected device, and the shared devices matched against them.
@@ -357,8 +348,14 @@ impl SharedExport {
 
     /// Shares or stops sharing `device` (an identity, or the bus id of a
     /// connected device); returns whether anything changed. A device that is
-    /// no longer shared is handed back to its normal driver.
+    /// no longer shared is handed back to its normal driver. A newly shared
+    /// device gets `access`.
     pub fn set_shared(&self, device: &str, shared: bool) -> Result<bool> {
+        self.share_with(device, shared, DeviceAccess::default())
+    }
+
+    /// [`SharedExport::set_shared`] with the access of a newly shared device.
+    pub fn share_with(&self, device: &str, shared: bool, access: DeviceAccess) -> Result<bool> {
         let wanted = DeviceId::parse(device);
         let connected = self.connected()?;
         let mut st = self.state.lock().unwrap();
@@ -368,7 +365,7 @@ impl SharedExport {
                 return Ok(false);
             }
             let present = connected.iter().find(|d| wanted.matches(d));
-            let entry = match present {
+            let mut entry = match present {
                 Some(d) => SharedDevice {
                     product: d.product.clone(),
                     manufacturer: d.manufacturer.clone(),
@@ -377,6 +374,7 @@ impl SharedExport {
                 // Not plugged in: shared as soon as it appears.
                 None => SharedDevice::new(wanted),
             };
+            entry.access = access;
             if st.shared.iter().any(|s| s.id == entry.id) {
                 return Ok(false);
             }
@@ -443,11 +441,10 @@ impl SharedExport {
     }
 
     fn offered(&self, resolved: Vec<Resolved>) -> Vec<Offered> {
-        let policy = self.policy();
         resolved
             .into_iter()
             .map(|r| Offered {
-                allowed: if r.shared.access.is_open(policy) {
+                allowed: if r.shared.access.is_open() {
                     Allowed::Everyone
                 } else {
                     Allowed::Only(r.shared.access.allowed.clone())
@@ -585,7 +582,6 @@ mod tests {
 
     use super::demo::DemoHost;
     use super::*;
-    use crate::access::DeviceMode;
 
     const STICK: &str = "0781:5567:4C530001231120115142";
 
@@ -607,7 +603,7 @@ mod tests {
         }
         let all = DemoHost.list_all().unwrap();
         let host = Arc::new(Growing(Mutex::new(vec![all[0].clone()])));
-        let export = SharedExport::new(host.clone(), [], Policy::Open);
+        let export = SharedExport::new(host.clone(), []);
         export.set_shared(STICK, true).unwrap();
         export.set_shared(&DeviceId::of(&all[1]).to_string(), true).unwrap();
         assert!(export.list().unwrap()[0].device.is_some(), "present at the first listing");
@@ -622,7 +618,7 @@ mod tests {
 
     #[test]
     fn sharing_by_identity() {
-        let export = SharedExport::new(Arc::new(DemoHost), [], Policy::Open);
+        let export = SharedExport::new(Arc::new(DemoHost), []);
         // Shared by bus id: stored by identity.
         assert!(export.set_shared("1-1", true).unwrap());
         assert!(!export.set_shared(STICK, true).unwrap(), "already shared");
@@ -642,9 +638,9 @@ mod tests {
 
     #[test]
     fn access_lists() {
-        let export = SharedExport::new(Arc::new(DemoHost), [], Policy::Restricted);
-        export.set_shared("1-1", true).unwrap();
-        export.set_shared("1-2", true).unwrap();
+        let export = SharedExport::new(Arc::new(DemoHost), []);
+        export.share_with("1-1", true, DeviceAccess::only([])).unwrap();
+        export.share_with("1-2", true, DeviceAccess::only([])).unwrap();
         let allowed = |i: usize| export.list().unwrap()[i].allowed.clone();
         assert_eq!(allowed(0), Allowed::Only(BTreeSet::new()));
 
@@ -654,10 +650,8 @@ mod tests {
         assert!(!allowed(0).allows("pc1") && allowed(1).allows("pc1"));
         assert!(export.set_client_devices("pc1", &["nope".into()]).is_err());
 
-        export.set_access(STICK, DeviceAccess { mode: DeviceMode::Open, allowed: BTreeSet::new() }).unwrap();
+        export.set_access(STICK, DeviceAccess::everyone()).unwrap();
         assert_eq!(allowed(0), Allowed::Everyone);
-        export.set_policy(Policy::Open);
-        assert_eq!(allowed(1), Allowed::Everyone);
 
         assert!(export.forget_client("pc1"));
         assert!(export.shared().iter().all(|s| s.access.allowed.is_empty()));
@@ -668,7 +662,7 @@ mod tests {
         let v: Vec<SharedDevice> = serde_json::from_str(r#"["1-1", {"id": "046d:c52b@1-2"}]"#).unwrap();
         assert_eq!(v[0], SharedDevice::new(DeviceId::parse("1-1")));
         assert_eq!(v[1].id.to_string(), "046d:c52b@1-2");
-        let export = SharedExport::new(Arc::new(DemoHost), v, Policy::Open);
+        let export = SharedExport::new(Arc::new(DemoHost), v);
         assert!(export.refresh().unwrap());
         assert_eq!(export.shared()[0].id.to_string(), STICK);
         assert!(!export.refresh().unwrap(), "nothing left to migrate");
@@ -697,7 +691,7 @@ mod tests {
     #[test]
     fn only_refresh_lists_devices() {
         let host = Arc::new(CountingHost::default());
-        let export = SharedExport::new(host.clone(), [], Policy::Open);
+        let export = SharedExport::new(host.clone(), []);
         let listings = || host.0.load(std::sync::atomic::Ordering::SeqCst);
         export.refresh().unwrap();
         assert_eq!(listings(), 1);

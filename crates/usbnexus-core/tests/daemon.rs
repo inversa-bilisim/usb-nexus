@@ -69,7 +69,7 @@ async fn share_pair_attach_restore_detach() {
     let b = node(dir_b.path(), "laptop").await;
 
     // A shares one device.
-    let _: () = call(&a, Request::SetShared { device: "1-1".into(), shared: true }).await;
+    let _: () = call(&a, Request::SetShared { device: "1-1".into(), shared: true, access: None, allowed: None }).await;
     let local: Vec<LocalDeviceView> = call(&a, Request::LocalDevices).await;
     let shared: Vec<&LocalDeviceView> = local.iter().filter(|d| d.shared).collect();
     assert_eq!(shared.len(), 1);

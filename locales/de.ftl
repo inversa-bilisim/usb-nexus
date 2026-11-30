@@ -268,8 +268,14 @@ err-not-logged-in = Bitte melden Sie sich erneut an.
 ## Hotplug, access control and usage log
 
 arg-device = Gerät: Kennung oder Bus-ID (siehe: usbnexus list SERVER).
-cmd-policy-about = Anzeigen oder festlegen, wer freigegebene Geräte verwenden darf.
-arg-policy = open: jeder gekoppelte Computer darf jedes freigegebene Gerät verwenden; restricted: nur die pro Gerät erlaubten Computer.
+cmd-access-about = Anzeigen oder ändern, wer freigegebene Geräte verwenden darf.
+arg-shared-device = Freigegebenes Gerät: Kennung oder Bus-ID (siehe: usbnexus access).
+arg-everyone = Jeder gekoppelte Computer darf das Gerät verwenden.
+arg-only = Nur diese gekoppelten Computer (Namen oder Fingerabdrücke) dürfen das Gerät verwenden.
+access-everyone = Jeder gekoppelte Computer
+access-only = Nur: { $computers }
+access-none-shared = Kein Gerät ist freigegeben.
+col-access = WER DARF ES VERWENDEN
 arg-no-server = Die Freigabe der USB-Geräte dieses Computers nicht einrichten.
 arg-no-client = Die Verwendung von USB-Geräten anderer Computer nicht einrichten.
 arg-web = Weboberfläche: off, local (nur dieser Computer) oder network (das gesamte Netzwerk).
@@ -290,8 +296,6 @@ state-no-permission = keine Berechtigung
 serve-denied = „{ $client }“ darf { $busid } nicht verwenden.
 attach-waiting-device = Das Gerät ist auf dem Server nicht angeschlossen; es wird gewartet …
 attach-queued = Ein anderer Computer verwendet das Gerät gerade; dieser Computer ist die Nummer { $position } in der Warteschlange.
-policy-open = Jeder gekoppelte Computer darf jedes freigegebene Gerät verwenden (offen).
-policy-restricted = Gekoppelte Computer dürfen nur die Geräte verwenden, für die sie berechtigt sind (eingeschränkt).
 log-level = Protokollstufe: { $level }
 history-header = Nutzungsprotokoll (Einträge werden { $days } Tage aufbewahrt):
 history-empty = Das Nutzungsprotokoll ist leer.

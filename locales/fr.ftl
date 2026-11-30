@@ -268,8 +268,14 @@ err-not-logged-in = Veuillez vous reconnecter.
 ## Hotplug, access control and usage log
 
 arg-device = Périphérique : identité ou bus id (voir : usbnexus list SERVEUR).
-cmd-policy-about = Afficher ou choisir qui peut utiliser les périphériques partagés.
-arg-policy = open : tout ordinateur appairé peut utiliser tout périphérique partagé ; restricted : seuls les ordinateurs autorisés par périphérique.
+cmd-access-about = Afficher ou modifier qui peut utiliser les périphériques partagés.
+arg-shared-device = Périphérique partagé : identité ou bus id (voir : usbnexus access).
+arg-everyone = Tout ordinateur appairé peut utiliser le périphérique.
+arg-only = Seuls ces ordinateurs appairés (noms ou empreintes) peuvent utiliser le périphérique.
+access-everyone = Tout ordinateur appairé
+access-only = Uniquement : { $computers }
+access-none-shared = Aucun périphérique n’est partagé.
+col-access = QUI PEUT L’UTILISER
 arg-no-server = Ne pas configurer le partage des périphériques USB de cet ordinateur.
 arg-no-client = Ne pas configurer l'utilisation des périphériques USB d'autres ordinateurs.
 arg-web = Interface web : off (désactivée), local (cet ordinateur uniquement) ou network (tout le réseau).
@@ -290,8 +296,6 @@ state-no-permission = pas d'autorisation
 serve-denied = « { $client } » n'est pas autorisé à utiliser { $busid }.
 attach-waiting-device = Le périphérique n'est pas branché sur le serveur ; en attente…
 attach-queued = Un autre ordinateur utilise le périphérique ; celui-ci est en position { $position } dans la file d'attente.
-policy-open = Tout ordinateur appairé peut utiliser tout périphérique partagé (ouvert).
-policy-restricted = Les ordinateurs appairés ne peuvent utiliser que les périphériques qu'ils sont autorisés à utiliser (restreint).
 log-level = Niveau de journalisation : { $level }
 history-header = Journal d'utilisation (entrées conservées { $days } jours) :
 history-empty = Le journal d'utilisation est vide.

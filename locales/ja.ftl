@@ -268,8 +268,14 @@ err-not-logged-in = もう一度サインインしてください。
 ## Hotplug, access control and usage log
 
 arg-device = デバイス：識別子または bus id（参照：usbnexus list SERVER）。
-cmd-policy-about = 共有デバイスを使用できる相手を表示または選択します。
-arg-policy = open：ペアリング済みのすべてのコンピューターがすべての共有デバイスを使用できます。restricted：デバイスごとに許可されたコンピューターのみ使用できます。
+cmd-access-about = 共有デバイスを使用できる相手を表示または変更します。
+arg-shared-device = 共有デバイス：識別子または bus id（参照：usbnexus access）。
+arg-everyone = ペアリング済みのすべてのコンピューターがデバイスを使用できます。
+arg-only = 指定したペアリング済みコンピューター（名前またはフィンガープリント）だけがデバイスを使用できます。
+access-everyone = ペアリング済みのすべてのコンピューター
+access-only = 限定：{ $computers }
+access-none-shared = 共有しているデバイスはありません。
+col-access = 使用できる相手
 arg-no-server = このコンピューターの USB デバイスの共有を設定しません。
 arg-no-client = 他のコンピューターの USB デバイスの使用を設定しません。
 arg-web = Web インターフェース：off（オフ）、local（このコンピューターのみ）、network（ネットワーク全体）。
@@ -290,8 +296,6 @@ state-no-permission = 権限なし
 serve-denied = 「{ $client }」には { $busid } を使用する権限がありません。
 attach-waiting-device = デバイスがサーバーに接続されていません。接続を待っています…
 attach-queued = 別のコンピューターがデバイスを使用しています。このコンピューターは待機列の { $position } 番目です。
-policy-open = ペアリング済みのすべてのコンピューターがすべての共有デバイスを使用できます（オープン）。
-policy-restricted = ペアリング済みコンピューターは許可されたデバイスのみ使用できます（制限あり）。
 log-level = ログレベル: { $level }
 history-header = 使用ログ（項目は { $days } 日間保存されます）：
 history-empty = 使用ログは空です。

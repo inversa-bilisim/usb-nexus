@@ -268,8 +268,14 @@ err-not-logged-in = Please sign in again.
 ## Hotplug, access control and usage log
 
 arg-device = Device: identity or bus ID (see: usbnexus list SERVER).
-cmd-policy-about = Show or choose who may use shared devices.
-arg-policy = open: every paired computer may use every shared device; restricted: only computers allowed per device.
+cmd-access-about = Show or change who may use shared devices.
+arg-shared-device = Shared device: identity or bus ID (see: usbnexus access).
+arg-everyone = Every paired computer may use the device.
+arg-only = Only these paired computers (names or fingerprints) may use the device.
+access-everyone = Every paired computer
+access-only = Only: { $computers }
+access-none-shared = No device is shared.
+col-access = WHO MAY USE IT
 arg-no-server = Do not set up sharing this computer's USB devices.
 arg-no-client = Do not set up using USB devices of other computers.
 arg-web = Web interface: off, local (only this computer) or network (the whole network).
@@ -290,8 +296,6 @@ state-no-permission = no permission
 serve-denied = “{ $client }” is not allowed to use { $busid }.
 attach-waiting-device = The device is not plugged in on the server; waiting for it…
 attach-queued = Another computer is using the device; this one is number { $position } in the queue.
-policy-open = Every paired computer may use every shared device (open).
-policy-restricted = Paired computers may only use the devices they are allowed to use (restricted).
 log-level = Log level: { $level }
 history-header = Usage log (entries are kept for { $days } days):
 history-empty = The usage log is empty.

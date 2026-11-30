@@ -16,7 +16,7 @@ use anyhow::{bail, Result};
 use serde::de::DeserializeOwned;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::task::JoinHandle;
-use usbnexus_core::access::Policy;
+use usbnexus_core::access::DeviceMode;
 use usbnexus_core::api::{
     self, AttachState, AttachmentView, LocalDeviceView, PairingView, PeersView, RemoteDeviceView, Request, StatusView,
     UsageView,
@@ -168,9 +168,7 @@ async fn devices_come_and_go_and_access_is_enforced() {
     assert!(receiver.shared && receiver.by_port);
     let saved = std::fs::read_to_string(dir_a.path().join("config.json")).unwrap();
     assert!(saved.contains(STICK) && saved.contains(RECEIVER), "{saved}");
-    let status: StatusView = call(&a, Request::Status).await;
-    assert_eq!(status.policy, Policy::Open, "open until chosen");
-    assert!(!status.policy_chosen);
+    assert!(stick.open_to_all, "shared by an older version: everyone");
 
     // B pairs, then is restarted with an attachment saved by bus id.
     let b = node(dir_b.path(), "laptop", Arc::new(DemoHost)).await;
@@ -214,8 +212,15 @@ async fn devices_come_and_go_and_access_is_enforced() {
     let att = wait_for(&b, attached).await;
     assert_eq!(att.busid.as_deref(), Some("3-2"));
 
-    // Restricted policy: B loses the device at once and sees "no permission".
-    let _: () = call(&a, Request::SetPolicy { policy: Policy::Restricted }).await;
+    // Limited to selected computers (none yet): B loses the device at once
+    // and sees "no permission".
+    for device in [STICK, RECEIVER] {
+        let _: () = call(
+            &a,
+            Request::SetDeviceAccess { device: device.into(), mode: DeviceMode::Selected, allowed: Some(vec![]) },
+        )
+        .await;
+    }
     wait_for(&b, waiting("access_denied")).await;
     let remote: Vec<RemoteDeviceView> = call(&b, Request::RemoteDevices { server: server.clone() }).await;
     assert!(remote.iter().all(|d| !d.allowed), "{remote:?}");
@@ -254,4 +259,38 @@ async fn devices_come_and_go_and_access_is_enforced() {
     assert_eq!(e.kind, UsageKind::Detached, "newest first");
     assert_eq!((e.computer.as_deref(), e.device.as_deref()), (Some("laptop"), Some(STICK)));
     assert!(e.duration_secs.is_some());
+}
+
+#[tokio::test]
+async fn sharing_asks_who_and_old_restricted_policy_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    // 0.1.x: a restricted server-wide policy and a device following it.
+    std::fs::write(
+        dir.path().join("config.json"),
+        r#"{"shared":[{"id":"0781:5567:4C530001231120115142","access":{"allowed":["fp1"]}}],"policy":"restricted"}"#,
+    )
+    .unwrap();
+    let a = node(dir.path(), "office", Arc::new(PlugHost::default())).await;
+    let list: Vec<LocalDeviceView> = call(&a, Request::LocalDevices).await;
+    let stick = local(&list, STICK);
+    assert!(!stick.open_to_all, "nobody gains access through the upgrade");
+    assert!(stick.access.as_ref().unwrap().allowed.contains("fp1"));
+    let saved = std::fs::read_to_string(dir.path().join("config.json")).unwrap();
+    assert!(!saved.contains("policy"), "the old setting is not written again: {saved}");
+
+    // Sharing with a choice of computers.
+    let _: () = call(
+        &a,
+        Request::SetShared {
+            device: RECEIVER.into(),
+            shared: true,
+            access: Some(DeviceMode::Selected),
+            allowed: Some(vec!["fp2".into()]),
+        },
+    )
+    .await;
+    let list: Vec<LocalDeviceView> = call(&a, Request::LocalDevices).await;
+    let receiver = local(&list, RECEIVER);
+    assert!(receiver.shared && !receiver.open_to_all);
+    assert!(receiver.access.as_ref().unwrap().allowed.contains("fp2"));
 }

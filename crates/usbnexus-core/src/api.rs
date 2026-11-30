@@ -9,7 +9,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::access::{DeviceAccess, DeviceMode, Policy};
+use crate::access::{DeviceAccess, DeviceMode};
 use crate::client::ClientError;
 use crate::control::RemoteError;
 use crate::handover::{DeviceKind, Handover, HandoverMode};
@@ -23,15 +23,17 @@ pub enum Request {
     /// USB devices of this computer, with their sharing state.
     LocalDevices,
     /// `device` is a device identity (`id` of a [`LocalDeviceView`]) or a
-    /// bus id of a connected device.
+    /// bus id of a connected device. A newly shared device is open to every
+    /// paired computer unless `access` says `selected` (then `allowed`
+    /// lists the fingerprints).
     SetShared {
         #[serde(alias = "busid")]
         device: String,
         shared: bool,
-    },
-    /// Chooses the server-wide access policy.
-    SetPolicy {
-        policy: Policy,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        access: Option<DeviceMode>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        allowed: Option<Vec<String>>,
     },
     /// Changes who may use a shared device; `allowed` (fingerprints) is
     /// left unchanged when omitted.
@@ -202,11 +204,6 @@ pub struct StatusView {
     pub version: String,
     pub listen: String,
     pub pairing: Option<PairingView>,
-    /// Server-wide access policy.
-    pub policy: Policy,
-    /// Whether the policy was chosen explicitly (user interfaces ask on
-    /// first run otherwise).
-    pub policy_chosen: bool,
     /// How much the service logs (`info`, `debug`, `trace`).
     #[serde(default = "default_log_level")]
     pub log_level: String,
@@ -621,9 +618,7 @@ mod tests {
     fn wire_format() {
         // Older clients send bus ids.
         let r: Request = serde_json::from_str(r#"{"cmd":"set_shared","busid":"1-2","shared":true}"#).unwrap();
-        assert_eq!(r, Request::SetShared { device: "1-2".into(), shared: true });
-        let r: Request = serde_json::from_str(r#"{"cmd":"set_policy","policy":"restricted"}"#).unwrap();
-        assert_eq!(r, Request::SetPolicy { policy: Policy::Restricted });
+        assert_eq!(r, Request::SetShared { device: "1-2".into(), shared: true, access: None, allowed: None });
         let v = serde_json::to_value(AttachmentView {
             server: "fp".into(),
             server_name: "pc".into(),

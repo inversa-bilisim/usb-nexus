@@ -116,12 +116,6 @@ enum WebAccessArg {
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
-enum PolicyArg {
-    Open,
-    Restricted,
-}
-
-#[derive(Clone, Copy, clap::ValueEnum)]
 enum LogLevelArg {
     Info,
     Debug,
@@ -189,9 +183,13 @@ enum Cmd {
         device: String,
     },
     Peers,
-    Policy {
-        #[arg(value_enum)]
-        policy: Option<PolicyArg>,
+    /// Show or change who may use shared devices.
+    Access {
+        shared_device: Option<String>,
+        #[arg(long, requires = "shared_device", conflicts_with = "only")]
+        everyone: bool,
+        #[arg(long, requires = "shared_device", num_args = 1..)]
+        only: Vec<String>,
     },
     /// Show or change how much the service logs.
     Log {
@@ -384,7 +382,7 @@ async fn run(ctx: &Ctx, cmd: Cmd) -> Result<()> {
         Cmd::List { server } => list(ctx, &server).await,
         Cmd::Attach { server, device } => attach(ctx, &server, &device).await,
         Cmd::Peers => peers(ctx),
-        Cmd::Policy { policy } => policy_cmd(ctx, policy).await,
+        Cmd::Access { shared_device, everyone, only } => access_cmd(ctx, shared_device, everyone, only).await,
         Cmd::Log { level } => log_cmd(ctx, level).await,
         Cmd::History { csv, limit } => history(ctx, csv, limit).await,
         Cmd::Forget { peer } => forget(ctx, &peer),
@@ -648,7 +646,9 @@ async fn run_daemon(ctx: &Ctx, opts: ServeOpts, stop: impl std::future::Future<O
     }));
 
     for busid in &opts.export {
-        if let Response::Error { error } = d.handle(Request::SetShared { device: busid.clone(), shared: true }).await {
+        if let Response::Error { error } =
+            d.handle(Request::SetShared { device: busid.clone(), shared: true, access: None, allowed: None }).await
+        {
             eprintln!("{}", t!("serve-bind-failed", busid = busid.as_str(), detail = error.message));
         }
     }
@@ -1077,24 +1077,59 @@ fn forget(ctx: &Ctx, peer: &str) -> Result<()> {
     Ok(())
 }
 
-async fn policy_cmd(ctx: &Ctx, policy: Option<PolicyArg>) -> Result<()> {
-    use usbnexus_core::access::Policy;
-    use usbnexus_core::api::{self, Request, StatusView};
-    if let Some(p) = policy {
-        let policy = match p {
-            PolicyArg::Open => Policy::Open,
-            PolicyArg::Restricted => Policy::Restricted,
+/// Shows who may use the shared devices, or changes it for one device.
+async fn access_cmd(ctx: &Ctx, device: Option<String>, everyone: bool, only: Vec<String>) -> Result<()> {
+    use usbnexus_core::access::DeviceMode;
+    use usbnexus_core::api::{self, LocalDeviceView, PeersView, Request};
+    let peers: PeersView = api::call(&ctx.socket, &Request::Peers).await?;
+    if let (Some(device), true) = (&device, everyone || !only.is_empty()) {
+        let (mode, allowed) = if everyone {
+            (DeviceMode::Open, None)
+        } else {
+            let mut chosen = vec![];
+            for q in &only {
+                let key = q.replace('-', "").to_lowercase();
+                let peer = peers
+                    .clients
+                    .iter()
+                    .find(|p| p.name.eq_ignore_ascii_case(q) || (key.len() >= 4 && p.fingerprint.starts_with(&key)));
+                let Some(peer) = peer else { bail!(t!("forget-unknown", peer = q.as_str())) };
+                chosen.push(peer.fingerprint.clone());
+            }
+            (DeviceMode::Selected, Some(chosen))
         };
-        api::call::<()>(&ctx.socket, &Request::SetPolicy { policy }).await?;
+        api::call::<()>(&ctx.socket, &Request::SetDeviceAccess { device: device.clone(), mode, allowed }).await?;
     }
-    let status: StatusView = api::call(&ctx.socket, &Request::Status).await?;
-    println!(
-        "{}",
-        match status.policy {
-            Policy::Open => t!("policy-open"),
-            Policy::Restricted => t!("policy-restricted"),
-        }
-    );
+    let list: Vec<LocalDeviceView> = api::call(&ctx.socket, &Request::LocalDevices).await?;
+    let name_of = |fp: &str| {
+        peers
+            .clients
+            .iter()
+            .find(|p| p.fingerprint == fp)
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| short_fingerprint(fp))
+    };
+    let rows: Vec<Vec<String>> = list
+        .iter()
+        .filter(|d| d.shared && device.as_ref().map_or(true, |w| d.id == *w || d.busid.as_ref() == Some(w)))
+        .map(|d| {
+            let who = match &d.access {
+                Some(a) if !a.is_open() => {
+                    let names: Vec<String> = a.allowed.iter().map(|fp| name_of(fp)).collect();
+                    t!("access-only", computers = names.join(", "))
+                }
+                _ => t!("access-everyone"),
+            };
+            let product =
+                [d.manufacturer.clone(), d.product.clone()].into_iter().flatten().collect::<Vec<_>>().join(" ");
+            vec![product, d.id.clone(), who]
+        })
+        .collect();
+    if rows.is_empty() {
+        println!("{}", t!("access-none-shared"));
+        return Ok(());
+    }
+    ui::table(&[t!("col-product"), t!("col-device-id"), t!("col-access")], &rows);
     Ok(())
 }
 

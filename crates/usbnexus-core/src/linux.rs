@@ -290,7 +290,6 @@ impl LinuxImport {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::access::Policy;
     use crate::backend::{ExportBackend, SharedDevice, SharedExport};
     use crate::device_id::DeviceId;
     use std::sync::Arc;
@@ -345,7 +344,7 @@ mod tests {
         assert_eq!(d.serial.as_deref(), Some("4C5300"));
 
         let entries = ["1-2", "9-9"].map(|b| SharedDevice::new(DeviceId::parse(b)));
-        let shared = SharedExport::new(Arc::new(LinuxHost::new(tmp.path())), entries, Policy::Open);
+        let shared = SharedExport::new(Arc::new(LinuxHost::new(tmp.path())), entries);
         let offered = shared.list().unwrap();
         assert_eq!(offered.iter().filter(|o| o.device.is_some()).count(), 1, "missing devices are not plugged in");
         assert!(shared.refresh().unwrap());
@@ -362,7 +361,7 @@ mod tests {
         fs::create_dir_all(&stub).unwrap();
         fs::write(stub.join("match_busid"), "").unwrap();
         let entries = [SharedDevice::new(DeviceId::parse("0781:5567:4C5300"))];
-        let shared = SharedExport::new(Arc::new(LinuxHost::new(tmp.path())), entries, Policy::Open);
+        let shared = SharedExport::new(Arc::new(LinuxHost::new(tmp.path())), entries);
         shared.refresh().unwrap();
         assert_eq!(fs::read_to_string(stub.join("match_busid")).unwrap(), "");
 

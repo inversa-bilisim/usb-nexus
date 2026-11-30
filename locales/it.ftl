@@ -265,8 +265,14 @@ err-not-logged-in = Effettua nuovamente l'accesso.
 ## Hotplug, access control and usage log
 
 arg-device = Dispositivo: identità o bus ID (vedi: usbnexus list SERVER).
-cmd-policy-about = Mostra o scegli chi può usare i dispositivi condivisi.
-arg-policy = open: ogni computer associato può usare ogni dispositivo condiviso; restricted: solo i computer autorizzati per ogni dispositivo.
+cmd-access-about = Mostra o cambia chi può usare i dispositivi condivisi.
+arg-shared-device = Dispositivo condiviso: identità o bus ID (vedi: usbnexus access).
+arg-everyone = Ogni computer associato può usare il dispositivo.
+arg-only = Solo questi computer associati (nomi o impronte) possono usare il dispositivo.
+access-everyone = Ogni computer associato
+access-only = Solo: { $computers }
+access-none-shared = Nessun dispositivo è condiviso.
+col-access = CHI PUÒ USARLO
 arg-no-server = Non configurare la condivisione dei dispositivi USB di questo computer.
 arg-no-client = Non configurare l'uso dei dispositivi USB di altri computer.
 arg-web = Interfaccia web: off, local (solo questo computer) o network (tutta la rete).
@@ -287,8 +293,6 @@ state-no-permission = nessuna autorizzazione
 serve-denied = “{ $client }” non è autorizzato a usare { $busid }.
 attach-waiting-device = Il dispositivo non è collegato al server; in attesa…
 attach-queued = Un altro computer sta usando il dispositivo; questo è il numero { $position } in coda.
-policy-open = Ogni computer associato può usare ogni dispositivo condiviso (aperta).
-policy-restricted = I computer associati possono usare solo i dispositivi che sono autorizzati a usare (limitata).
 log-level = Livello di registrazione: { $level }
 history-header = Registro d'uso (le voci vengono conservate per { $days } giorni):
 history-empty = Il registro d'uso è vuoto.

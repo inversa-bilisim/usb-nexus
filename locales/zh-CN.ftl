@@ -268,8 +268,14 @@ err-not-logged-in = 请重新登录。
 ## Hotplug, access control and usage log
 
 arg-device = 设备：标识或 bus id（参见：usbnexus list 服务器）。
-cmd-policy-about = 显示或选择谁可以使用共享设备。
-arg-policy = open：每台已配对计算机都可使用每个共享设备；restricted：仅允许每个设备单独授权的计算机使用。
+cmd-access-about = 显示或更改谁可以使用共享设备。
+arg-shared-device = 共享设备：标识或 bus id（参见：usbnexus access）。
+arg-everyone = 所有已配对计算机都可以使用该设备。
+arg-only = 仅这些已配对计算机（名称或指纹）可以使用该设备。
+access-everyone = 所有已配对计算机
+access-only = 仅限：{ $computers }
+access-none-shared = 没有共享的设备。
+col-access = 可使用者
 arg-no-server = 不设置共享本计算机的 USB 设备。
 arg-no-client = 不设置使用其他计算机的 USB 设备。
 arg-web = 网页界面：off（关闭）、local（仅本计算机）或 network（整个网络）。
@@ -290,8 +296,6 @@ state-no-permission = 无权限
 serve-denied = “{ $client }”无权使用 { $busid }。
 attach-waiting-device = 服务器上未插入该设备；正在等待……
 attach-queued = 该设备正被另一台计算机使用；本机在队列中排第 { $position } 位。
-policy-open = 每台已配对计算机都可使用每个共享设备（开放）。
-policy-restricted = 已配对计算机只能使用被允许使用的设备（受限）。
 log-level = 日志级别：{ $level }
 history-header = 使用记录（记录保留 { $days } 天）：
 history-empty = 使用记录为空。

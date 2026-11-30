@@ -265,8 +265,14 @@ err-not-logged-in = Lütfen yeniden giriş yapın.
 ## Hotplug, access control and usage log
 
 arg-device = Cihaz: kimlik veya veri yolu kimliği (bkz. usbnexus list SUNUCU).
-cmd-policy-about = Paylaşılan cihazları kimlerin kullanabileceğini göster veya seç.
-arg-policy = open: eşleştirilmiş her bilgisayar paylaşılan her cihazı kullanabilir; restricted: yalnızca cihaz bazında izin verilen bilgisayarlar.
+cmd-access-about = Paylaşılan cihazları kimlerin kullanabileceğini göster veya değiştir.
+arg-shared-device = Paylaşılan cihaz: kimlik veya veri yolu kimliği (bkz. usbnexus access).
+arg-everyone = Eşleştirilmiş her bilgisayar cihazı kullanabilir.
+arg-only = Cihazı yalnızca bu eşleştirilmiş bilgisayarlar (ad veya parmak izi) kullanabilir.
+access-everyone = Eşleştirilmiş her bilgisayar
+access-only = Yalnızca: { $computers }
+access-none-shared = Paylaşılan cihaz yok.
+col-access = KİMLER KULLANABİLİR
 arg-no-server = Bu bilgisayarın USB cihazlarını paylaşmayı kurma.
 arg-no-client = Diğer bilgisayarların USB cihazlarını kullanmayı kurma.
 arg-web = Web arayüzü: off (kapalı), local (yalnızca bu bilgisayar) veya network (tüm ağ).
@@ -287,8 +293,6 @@ state-no-permission = izin yok
 serve-denied = “{ $client }” bilgisayarının { $busid } cihazını kullanma izni yok.
 attach-waiting-device = Cihaz sunucuya takılı değil; takılması bekleniyor…
 attach-queued = Cihazı başka bir bilgisayar kullanıyor; bu bilgisayar sırada { $position }.
-policy-open = Eşleştirilmiş her bilgisayar paylaşılan her cihazı kullanabilir (açık).
-policy-restricted = Eşleştirilmiş bilgisayarlar yalnızca izin verilen cihazları kullanabilir (kısıtlı).
 log-level = Günlük düzeyi: { $level }
 history-header = Kullanım kaydı (kayıtlar { $days } gün saklanır):
 history-empty = Kullanım kaydı boş.

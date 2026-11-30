@@ -31,6 +31,7 @@ pub mod relay;
 pub mod server;
 pub mod tls;
 pub mod trust;
+pub mod update;
 pub mod usage;
 pub mod usb_server;
 pub mod web;

@@ -191,6 +191,11 @@ enum Cmd {
         #[arg(long, requires = "shared_device", num_args = 1..)]
         only: Vec<String>,
     },
+    /// Look for a new release and install it.
+    Update {
+        #[arg(long)]
+        check: bool,
+    },
     /// Show or change how much the service logs.
     Log {
         #[arg(value_enum)]
@@ -384,6 +389,7 @@ async fn run(ctx: &Ctx, cmd: Cmd) -> Result<()> {
         Cmd::Peers => peers(ctx),
         Cmd::Access { shared_device, everyone, only } => access_cmd(ctx, shared_device, everyone, only).await,
         Cmd::Log { level } => log_cmd(ctx, level).await,
+        Cmd::Update { check } => update_cmd(ctx, check).await,
         Cmd::History { csv, limit } => history(ctx, csv, limit).await,
         Cmd::Forget { peer } => forget(ctx, &peer),
         Cmd::Api { request } => {
@@ -631,6 +637,9 @@ async fn run_daemon(ctx: &Ctx, opts: ServeOpts, stop: impl std::future::Future<O
     .await?;
     let demo = opts.demo;
     d.set_log_hook(Arc::new(apply_log_level));
+    if !demo {
+        d.check_updates_daily();
+    }
     #[cfg(target_os = "linux")]
     if !demo {
         d.set_setup_check(Arc::new(linux_setup::issues));
@@ -1141,6 +1150,45 @@ async fn access_cmd(ctx: &Ctx, device: Option<String>, everyone: bool, only: Vec
         return Ok(());
     }
     ui::table(&[t!("col-product"), t!("col-device-id"), t!("col-access")], &rows);
+    Ok(())
+}
+
+/// Looks for a new release and, unless `check_only`, installs it.
+async fn update_cmd(ctx: &Ctx, check_only: bool) -> Result<()> {
+    use usbnexus_core::api::{self, Request, UpdateView};
+    let view: UpdateView = api::call(&ctx.socket, &Request::CheckUpdates).await?;
+    if let Some(e) = &view.error {
+        bail!(t!("update-failed", detail = e.as_str()));
+    }
+    let Some(latest) = view.latest else {
+        println!("{}", t!("update-none", version = view.current));
+        return Ok(());
+    };
+    println!("{}", t!("update-found", version = latest.version.as_str(), url = latest.notes_url.as_str()));
+    if check_only {
+        return Ok(());
+    }
+    if !view.installable {
+        println!("{}", t!("update-manual"));
+        return Ok(());
+    }
+    let _: UpdateView = api::call(&ctx.socket, &Request::InstallUpdate).await?;
+    println!("{}", t!("update-installing"));
+    // Downloading takes a while; then the installer restarts the service.
+    for _ in 0..600 {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        match api::call::<UpdateView>(&ctx.socket, &Request::UpdateStatus).await {
+            Ok(v) if !v.installing => {
+                if let Some(e) = v.error {
+                    bail!(t!("update-failed", detail = e));
+                }
+                return Ok(());
+            }
+            Ok(_) => {}
+            // The service is being replaced.
+            Err(_) => return Ok(()),
+        }
+    }
     Ok(())
 }
 

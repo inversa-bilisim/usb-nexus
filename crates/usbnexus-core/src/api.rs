@@ -96,6 +96,18 @@ pub enum Request {
     Unblock {
         fingerprint: String,
     },
+    UpdateStatus,
+    /// Looks for a new release now.
+    CheckUpdates,
+    /// Downloads the newest release, checks its signature and starts the
+    /// installer (which restarts the service).
+    InstallUpdate,
+    SetUpdateSettings {
+        #[serde(default)]
+        auto_check: Option<bool>,
+        #[serde(default)]
+        prereleases: Option<bool>,
+    },
     /// Devices shared by a paired server (by fingerprint).
     RemoteDevices {
         server: String,
@@ -238,6 +250,9 @@ pub struct StatusView {
     /// Other computers asking to pair, waiting for an answer.
     #[serde(default)]
     pub pair_requests: Vec<IncomingPairView>,
+    /// Version of a newer release, when one was found.
+    #[serde(default)]
+    pub update_available: Option<String>,
     /// How much the service logs (`info`, `debug`, `trace`).
     #[serde(default = "default_log_level")]
     pub log_level: String,
@@ -324,6 +339,31 @@ pub struct LocalDeviceView {
 pub struct QueueEntry {
     pub name: String,
     pub fingerprint: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UpdateView {
+    pub current: String,
+    /// A newer release, if one was found.
+    pub latest: Option<ReleaseView>,
+    /// Whether this installation can install it by itself (else only the
+    /// release page is offered).
+    pub installable: bool,
+    /// Last check (Unix seconds).
+    pub checked_at: Option<u64>,
+    /// Why the last check or installation failed.
+    pub error: Option<String>,
+    /// Downloading or installing right now.
+    pub installing: bool,
+    pub auto_check: bool,
+    pub prereleases: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ReleaseView {
+    pub version: String,
+    pub prerelease: bool,
+    pub notes_url: String,
 }
 
 /// Another computer asking to pair with this one.

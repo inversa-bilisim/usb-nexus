@@ -26,8 +26,8 @@ use tracing::{debug, warn};
 use crate::access::{DeviceAccess, DeviceMode, Policy};
 use crate::api::{
     ApiError, AttachState, AttachmentView, DiscoveredView, IncomingPairView, LocalDeviceView, OutgoingPairState,
-    OutgoingPairView, PairingView, PeersView, QueueEntry, RemoteDeviceView, Request, Response, Roles, SetupIssue,
-    StatusView, UsageView, WebStatusView,
+    OutgoingPairView, PairingView, PeersView, QueueEntry, ReleaseView, RemoteDeviceView, Request, Response, Roles,
+    SetupIssue, StatusView, UpdateView, UsageView, WebStatusView,
 };
 use crate::backend::{DeviceHost, ImportBackend, SharedDevice, SharedExport};
 use crate::client::{self, AttachEvent, ClientConfig, Target};
@@ -37,6 +37,7 @@ use crate::handover::{DeviceKind, Handover};
 use crate::identity::Identity;
 use crate::server::{DeviceUse, Server, ServerConfig, ServerEvent};
 use crate::trust::{Peer, TrustStore};
+use crate::update::{self, UpdateSettings};
 use crate::usage::{UsageEntry, UsageKind, UsageLog, DEFAULT_RETENTION_DAYS};
 use crate::web::{self, WebServer, WebSettings};
 
@@ -95,6 +96,8 @@ struct Config {
     /// How much the service logs; `None`: info.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     log_level: Option<String>,
+    #[serde(default)]
+    updates: UpdateSettings,
 }
 
 impl Default for Config {
@@ -107,6 +110,7 @@ impl Default for Config {
             usage_retention_days: DEFAULT_RETENTION_DAYS,
             roles: None,
             log_level: None,
+            updates: UpdateSettings::default(),
         }
     }
 }
@@ -127,6 +131,15 @@ struct SavedAttachment {
 
 /// (server fingerprint, device identity)
 type Key = (String, String);
+
+/// What the service knows about updates.
+#[derive(Default)]
+struct UpdateState {
+    latest: Option<update::Release>,
+    checked_at: Option<u64>,
+    error: Option<String>,
+    installing: bool,
+}
 
 /// A pairing request this computer made, see [`Request::RequestPairing`].
 struct Outgoing {
@@ -180,6 +193,9 @@ struct Inner {
     attachments: Mutex<HashMap<Key, Slot>>,
     usage: Arc<UsageLog>,
     poller: Mutex<Option<JoinHandle<()>>>,
+    update: Mutex<UpdateState>,
+    /// Looks for releases in the background (see [`Daemon::check_updates_daily`]).
+    update_checker: Mutex<Option<JoinHandle<()>>>,
     _mdns: Option<discovery::Advertiser>,
     state_dir: PathBuf,
     /// Running web interface, or why it could not start.
@@ -412,6 +428,8 @@ impl Daemon {
                 attachments: Mutex::new(HashMap::new()),
                 usage,
                 poller: Mutex::new(None),
+                update: Mutex::default(),
+                update_checker: Mutex::new(None),
                 _mdns: mdns,
                 state_dir: opts.state_dir.clone(),
                 web: tokio::sync::Mutex::new(Ok(None)),
@@ -429,6 +447,114 @@ impl Daemon {
         }
         daemon.restart_web().await;
         Ok(daemon)
+    }
+
+    /// Looks for a new release once a day while automatic checks are on.
+    /// Not started by [`Daemon::start`] (tests and `serve` stay offline);
+    /// the service calls it.
+    pub fn check_updates_daily(&self) {
+        let weak = Arc::downgrade(&self.inner);
+        let task = tokio::spawn(async move {
+            // Let the computer finish starting up first.
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            loop {
+                let Some(inner) = weak.upgrade() else { return };
+                let daemon = Daemon { inner };
+                let due = {
+                    let auto = daemon.inner.config.lock().unwrap().updates.auto_check;
+                    let last = daemon.inner.update.lock().unwrap().checked_at;
+                    let now = crate::trust::now_unix();
+                    auto && last.map_or(true, |t| now.saturating_sub(t) >= update::CHECK_INTERVAL.as_secs())
+                };
+                if due {
+                    if let Err(e) = daemon.check_updates().await {
+                        debug!("update check failed: {e:#}");
+                    }
+                }
+                drop(daemon);
+                tokio::time::sleep(Duration::from_secs(3600)).await;
+            }
+        });
+        if let Some(old) = self.inner.update_checker.lock().unwrap().replace(task) {
+            old.abort();
+        }
+    }
+
+    /// Asks GitHub for a newer release.
+    async fn check_updates(&self) -> Result<()> {
+        let prereleases = self.inner.config.lock().unwrap().updates.prereleases;
+        let found = tokio::task::spawn_blocking(move || update::check(prereleases)).await?;
+        let mut st = self.inner.update.lock().unwrap();
+        st.checked_at = Some(crate::trust::now_unix());
+        match found {
+            Ok(latest) => {
+                if let Some(r) = &latest {
+                    tracing::info!(version = %r.version, "a new release is available");
+                }
+                st.latest = latest;
+                st.error = None;
+                Ok(())
+            }
+            Err(e) => {
+                st.error = Some(format!("{e:#}"));
+                Err(e)
+            }
+        }
+    }
+
+    fn update_view(&self) -> UpdateView {
+        let settings = self.inner.config.lock().unwrap().updates.clone();
+        let st = self.inner.update.lock().unwrap();
+        let installable = st.latest.as_ref().is_some_and(|r| !update::pick(r, update::installer()).is_empty());
+        UpdateView {
+            current: update::CURRENT.to_string(),
+            latest: st.latest.as_ref().map(|r| ReleaseView {
+                version: r.version.clone(),
+                prerelease: r.prerelease,
+                notes_url: r.notes_url.clone(),
+            }),
+            installable,
+            checked_at: st.checked_at,
+            error: st.error.clone(),
+            installing: st.installing,
+            auto_check: settings.auto_check,
+            prereleases: settings.prereleases,
+        }
+    }
+
+    /// Downloads and checks the newest release, then starts its installer.
+    fn install_update(&self) -> Result<()> {
+        let release = {
+            let mut st = self.inner.update.lock().unwrap();
+            if st.installing {
+                return Err(ApiError::new("busy", "an update is already being installed").into());
+            }
+            let Some(r) = st.latest.clone() else {
+                return Err(ApiError::new("no_update", "no newer release was found").into());
+            };
+            st.installing = true;
+            st.error = None;
+            r
+        };
+        let daemon = self.clone();
+        let dir = self.inner.state_dir.join("updates");
+        tokio::task::spawn_blocking(move || {
+            let installer = update::installer();
+            let assets = update::pick(&release, installer);
+            let result = update::download(&release, &assets, &dir).and_then(|files| {
+                tracing::info!(version = %release.version, "installing the update");
+                update::install(installer, &files)
+            });
+            if let Err(e) = result {
+                warn!("update failed: {e:#}");
+                let mut st = daemon.inner.update.lock().unwrap();
+                st.installing = false;
+                st.error = Some(format!("{e:#}"));
+            }
+            // On success the installer restarts the service; until then the
+            // state says "installing".
+        });
+        Ok(())
     }
 
     pub fn server(&self) -> &Server {
@@ -515,6 +641,9 @@ impl Daemon {
         }
         if let Some(p) = self.inner.poller.lock().unwrap().take() {
             p.abort();
+        }
+        if let Some(c) = self.inner.update_checker.lock().unwrap().take() {
+            c.abort();
         }
         for (_, slot) in self.inner.attachments.lock().unwrap().drain() {
             slot.task.abort();
@@ -962,6 +1091,7 @@ impl Daemon {
                         .server
                         .pairing()
                         .map(|(pin, left)| PairingView { pin, remaining_secs: left.as_secs() }),
+                    update_available: inner.update.lock().unwrap().latest.as_ref().map(|r| r.version.clone()),
                     pair_requests: inner
                         .server
                         .pair_requests()
@@ -1125,6 +1255,33 @@ impl Daemon {
             Request::Unblock { fingerprint } => {
                 inner.blocked.remove(&fingerprint)?;
                 ok(())
+            }
+            Request::UpdateStatus => ok(self.update_view()),
+            Request::CheckUpdates => {
+                // A failed check is reported in the view.
+                let _ = self.check_updates().await;
+                ok(self.update_view())
+            }
+            Request::InstallUpdate => {
+                self.install_update()?;
+                ok(self.update_view())
+            }
+            Request::SetUpdateSettings { auto_check, prereleases } => {
+                {
+                    let mut cfg = inner.config.lock().unwrap();
+                    if let Some(a) = auto_check {
+                        cfg.updates.auto_check = a;
+                    }
+                    if let Some(p) = prereleases {
+                        cfg.updates.prereleases = p;
+                    }
+                }
+                self.save()?;
+                if prereleases.is_some() {
+                    // What counts as newer changed.
+                    inner.update.lock().unwrap().latest = None;
+                }
+                ok(self.update_view())
             }
             Request::RemoteDevices { server } => {
                 let target = Target::Peer { fingerprint: server.clone() };

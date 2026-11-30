@@ -41,3 +41,6 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 directories = "5"
 subtle = "2"
+# Update checks: GitHub API and downloads (rustls with ring, like the tunnel).
+ureq = { version = "2", default-features = false, features = ["tls", "json"] }
+minisign-verify = "0.2"

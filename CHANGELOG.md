@@ -4,35 +4,86 @@ The section for a version tag becomes the text of its GitHub release
 (`release.yml` copies it into the draft). Keep the English part first and
 the Turkish part after the `---` line of each version.
 
-## Unreleased
+## 1.0.0
 
-- **Pairing works both ways.** Pairing two computers once with a PIN now
-  lets each use the other's shared devices (access settings still apply).
-  Until now the computer that typed the PIN could use the other's devices
-  but not the other way round, which needed a second pairing. Computers
-  paired with an older version keep their one-way pairing; pair them again
-  from the other side if needed.
-- Desktop app and web interface: after pairing, the other computer's
-  devices open right away. Before, the computer kept its "Pair" button
-  until the app was restarted.
-- Linux: the "allow this user" button works at once (the package now
-  installs `acl` and `pkexec`); the command shown next to it carries the
-  real user name and can be copied.
+The first stable version. Upgrading keeps shared devices, paired computers
+and settings.
+
+- **A simpler interface.** Four pages instead of six. *This computer*
+  shows its name and address, its USB devices (shared ones first) and the
+  devices of other computers it uses, which can be paused, resumed or
+  removed. *Computers on the network* lists paired computers and others
+  found on the network; clicking a paired computer shows the devices it
+  shares with an "Add" button. The sidebar shows the computer's name and
+  address; fingerprints moved into "Details".
+- **Pairing without a PIN.** Click "Pair" next to a computer: its user
+  sees the request with a six-digit code that this computer shows too,
+  and accepts. Requests can be rejected or blocked for good (blocked
+  computers can be unblocked); after three unanswered or rejected
+  requests a computer waits ten minutes. Pairing with a PIN still works.
+- **Pairing works both ways.** One pairing lets each computer use the
+  other's shared devices, as far as their permissions allow.
+- **Who may use a device is chosen when it is shared:** every paired
+  computer, or only selected ones. The server-wide setting and the
+  first-run question are gone; a "restricted" setting of 0.1.x is kept
+  device by device. Devices a computer may not use are not offered to it.
+  Command line: `usbnexus access` replaces `usbnexus policy`.
+- **Updates from GitHub.** The service looks for a new version once a day
+  (can be turned off) and installs it with one click after checking its
+  signature. Command line: `usbnexus update`.
+- **Linux (Debian/Ubuntu): one package** for the desktop app, the service
+  and the command line tool, which replaces both 0.1.1 packages. It needs
+  Debian 12 or Ubuntu 22.04 or newer; headless servers install the binary
+  and the service by hand (packaging/linux/README.md). Fedora/RHEL/openSUSE
+  stay two `.rpm` packages.
+- Linux: the "allow this user" button works at once (the package installs
+  `acl` and `pkexec`); the command next to it shows the real user name and
+  can be copied.
+- Desktop app: exporting the history as CSV works (a save dialog opens).
+- No macOS package in the releases any more; build it on a Mac with
+  `packaging/macos/build-pkg.sh` if needed.
 
 ---
 
-- **Eşleştirme iki yönlü.** İki bilgisayar bir kez PIN ile eşleştirildiğinde
-  artık her biri diğerinin paylaştığı cihazları kullanabiliyor (erişim
-  ayarları yine geçerli). Şimdiye kadar yalnızca PIN'i giren bilgisayar
-  diğerinin cihazlarını kullanabiliyordu; tersi için ikinci bir eşleştirme
-  gerekiyordu. Eski sürümle eşleştirilmiş bilgisayarlar tek yönlü kalır;
-  gerekirse diğer taraftan bir kez daha eşleştirin.
-- Masaüstü uygulaması ve web arayüzü: eşleştirmeden sonra diğer
-  bilgisayarın cihazları hemen açılıyor. Önceden bilgisayar, uygulama
-  yeniden açılana kadar "Eşleştir" düğmesiyle kalıyordu.
-- Linux: "Bu kullanıcıya izin ver" düğmesi hemen etkili oluyor (paket artık
+İlk kararlı sürüm. Güncellemede paylaşılan cihazlar, eşleştirilmiş
+bilgisayarlar ve ayarlar korunur.
+
+- **Daha sade arayüz.** Altı yerine dört sayfa. *Bu bilgisayar* sayfasında
+  bilgisayarın adı ve adresi, USB aygıtları (paylaşılanlar üstte) ve
+  kullandığı başka bilgisayarların cihazları var; bunlar durdurulabilir,
+  yeniden başlatılabilir ya da silinebilir. *Ağdaki bilgisayarlar*
+  sayfası eşleştirilmiş bilgisayarları ve ağda bulunan diğerlerini
+  listeler; eşleştirilmiş bir bilgisayara tıklayınca paylaştığı cihazlar
+  "Ekle" düğmesiyle görünür. Sol menüde bilgisayarın adı ve adresi var;
+  parmak izleri "Ayrıntılar" altına taşındı.
+- **PIN'siz eşleştirme.** Bir bilgisayarın yanındaki "Eşleştir"e basın:
+  oradaki kullanıcı, bu bilgisayarda da görünen altı haneli kodla birlikte
+  isteği görür ve kabul eder. İstekler reddedilebilir ya da kalıcı olarak
+  engellenebilir (engel kaldırılabilir); yanıtsız ya da reddedilmiş üç
+  istekten sonra bilgisayar on dakika bekler. PIN ile eşleştirme de
+  çalışmaya devam ediyor.
+- **Eşleştirme iki yönlü.** Tek eşleştirmeyle iki bilgisayar da
+  birbirinin paylaştığı cihazları, izinler ölçüsünde kullanabilir.
+- **Cihazı kimlerin kullanabileceği paylaşırken seçilir:** eşleştirilmiş
+  her bilgisayar ya da yalnızca seçilenler. Sunucu genelindeki ayar ve
+  ilk açılış sorusu kalktı; 0.1.x'teki "kısıtlı" ayar cihaz cihaz korunur.
+  Bir bilgisayarın kullanamayacağı cihazlar ona gösterilmez. Komut
+  satırında `usbnexus policy` yerine `usbnexus access` var.
+- **GitHub'dan güncelleme.** Hizmet günde bir kez yeni sürüm arar
+  (kapatılabilir) ve imzasını doğruladıktan sonra tek tıkla kurar. Komut
+  satırı: `usbnexus update`.
+- **Linux (Debian/Ubuntu): tek paket.** Masaüstü uygulaması, hizmet ve
+  komut satırı aracı tek bir `.deb`'de; 0.1.1'in iki paketinin yerini
+  alır. Debian 12 ya da Ubuntu 22.04 veya daha yenisi gerekir; ekransız
+  sunucularda ikili ve hizmet elle kurulur (packaging/linux/README.tr.md).
+  Fedora/RHEL/openSUSE'de iki `.rpm` paketi kalıyor.
+- Linux: "Bu kullanıcıya izin ver" düğmesi hemen etkili oluyor (paket
   `acl` ve `pkexec` paketlerini de kuruyor); yanındaki komut gerçek
-  kullanıcı adını içeriyor ve kopyalanabiliyor.
+  kullanıcı adını gösteriyor ve kopyalanabiliyor.
+- Masaüstü uygulaması: geçmişi CSV olarak dışa aktarma çalışıyor
+  (kaydetme penceresi açılır).
+- Sürümlerde artık macOS paketi yok; gerekirse bir Mac'te
+  `packaging/macos/build-pkg.sh` ile üretilir.
 
 ## 0.1.2
 

@@ -32,10 +32,11 @@ USB cihazı → Bilgisayar A (USB Nexus sunucusu)
 
 Temel USB/IP’nin ötesinde
 USB Nexus, USB/IP teknolojisini temel alır; ancak eksiksiz ve yönetilebilir bir sistem için gereken ek özellikleri sunar:
-Güvenli eşleştirme — bilgisayarlar PIN ile bir kez eşleştirilir ve karşılıklı kimlik doğrulamalı TLS 1.3 üzerinden iletişim kurar.
+Güvenli eşleştirme — bilgisayarlar bir kez eşleştirilir: karşı bilgisayardaki kullanıcı altı haneli kodu karşılaştırıp kabul eder (ya da PIN girilir); iletişim karşılıklı kimlik doğrulamalı TLS 1.3 üzerinden yürür.
 Otomatik keşif — IP adresi girmeden yerel ağdaki USB Nexus bilgisayarlarını bulun.
 Otomatik yeniden bağlanma — kesintilerden sonra kayıtlı cihaz bağlantıları yeniden kurulur.
-Erişim kontrolü — her paylaşılan USB cihazını hangi eşleşmiş bilgisayarların kullanabileceğini belirleyin.
+Erişim kontrolü — bir cihazı paylaşırken onu eşleştirilmiş her bilgisayarın mı, yalnızca seçtiklerinizin mi kullanabileceğini belirleyin.
+Güncellemeler — yeni sürümler GitHub'da bulunur ve tek tıkla kurulur (imzalı paketler).
 Kuyruk ve otomatik devir — birden çok bilgisayarın aynı cihazı sırayla kullanmasını sağlayın.
 Platformlar arası uygulamalar — Windows, Linux ve macOS için masaüstü desteği; ekransız sunucular için web arayüzü.
 İngilizce ve Türkçe arayüz — uygulama işletim sistemi dilini izler, ayrıca manuel dil seçimi sunar.
@@ -43,7 +44,8 @@ Hedefimiz basit: USB over IP teknolojisini güvenli, anlaşılır ve günlük ku
 Güvenli, kolay kurulan USB-over-IP çözümü (geliştirme aşamasında).
 
 - Bir bilgisayarın USB cihazları ağ üzerinden başka bir bilgisayarda, oraya takılıymış gibi kullanılır.
-- TLS 1.3 ve sertifika tabanlı karşılıklı kimlik doğrulama; bilgisayarlar bir kez PIN ile eşleştirilir.
+- TLS 1.3 ve sertifika tabanlı karşılıklı kimlik doğrulama; bilgisayarlar bir kez, onayla ya da PIN ile
+  eşleştirilir; ardından ikisi de birbirinin paylaştığı cihazları kullanabilir.
 - Ağdaki sunucular kendiliğinden bulunur (mDNS); ağ kopmasında, hizmet yeniden başladığında ya da cihaz
   çıkarılıp takıldığında bağlantılar kendiliğinden geri kurulur.
 - Masaüstü uygulaması (Windows, Linux, macOS), ekransız sunucular için web arayüzü ve kurulum paketleri.
@@ -78,8 +80,8 @@ başarısız olur. Kurulum metinleri de aynı dosyalardan üretilir.
 
 | | |
 |---|---|
-| <img src="docs/screenshots/remote.png" width="400" alt="Başka bilgisayarın paylaştığı cihazlar"> | <img src="docs/screenshots/details.png" width="400" alt="Cihaz ayrıntıları: izinler, kullanan bilgisayar, sıra ve devir"> |
-| <img src="docs/screenshots/pin.png" width="400" alt="Eşleştirme PIN kodu"> | |
+| <img src="docs/screenshots/network.png" width="400" alt="Ağdaki bilgisayarlar ve birinin paylaştığı cihazlar"> | <img src="docs/screenshots/share.png" width="400" alt="Cihaz paylaşırken: kimler kullanabilsin"> |
+| <img src="docs/screenshots/request.png" width="400" alt="Başka bir bilgisayar eşleşmek istiyor: kodu karşılaştırıp kabul edin"> | |
 
 Uygulama yetkisiz bir kullanıcı olarak çalışır ve tüm işleri arka plandaki **USB Nexus hizmetine**
 (`usbnexus daemon`) yaptırır. Pencere kapatılsa bile paylaşımlar ve bağlantılar sürer; hizmet yeniden
@@ -178,12 +180,12 @@ sudo usbnexus pin                           # (çalışan sunucu için) yeni PIN
 # İstemci (cihazı kullanacak bilgisayar)
 sudo modprobe vhci-hcd                      # yalnızca hizmet çalışmıyorsa
 sudo usbnexus discover                      # ağdaki sunucuları bulur
-sudo usbnexus pair ofis-pc                  # PIN sorar ve eşleştirir (bir kez)
+sudo usbnexus pair ofis-pc                  # ofis-pc'deki kullanıcı kabul eder (ya da: --pin 123456)
 sudo usbnexus list ofis-pc                  # paylaşılan cihazları listeler
 sudo usbnexus attach ofis-pc 1-2            # cihazı bağlar; bağlantı koparsa kendisi yeniden bağlanır
 ```
 
-Bağlantı TLS 1.3 ile şifrelenir. İki taraf da birbirini PIN ile eşleştirme sırasında kaydedilen sertifika
+Bağlantı TLS 1.3 ile şifrelenir. İki taraf da birbirini eşleştirme sırasında kaydedilen sertifika
 parmak iziyle doğrular. Sunucunun IP adresi değişse bile istemci onu yerel ağda (mDNS) parmak izinden
 yeniden bulur.
 
@@ -205,23 +207,36 @@ sudo usbnexus attach ofis-pc 0781:5567:4C5300…        # kimlikle (bus id de ka
 
 ### Erişim denetimi ve kullanım kaydı
 
-Kimlik bilgisayar başınadır (eşleştirilmiş sertifika). Eşleştirme her zaman gereklidir; üstüne:
+Kimlik bilgisayar başınadır (eşleştirilmiş sertifika) ve eşleştirme her zaman gereklidir. Bir cihaz
+paylaşılırken uygulama kimlerin kullanabileceğini sorar: **eşleştirilmiş her bilgisayar** ya da
+**yalnızca seçili bilgisayarlar**; bu seçim daha sonra cihazın ayrıntılarından değiştirilebilir. Bir
+bilgisayarın kullanamayacağı cihazlar ona hiç gösterilmez; izin kaldırıldığında etkin bağlantı hemen
+kesilir. (0.1.x'te sunucu genelinde bir "kısıtlı" ayar vardı; güncellemede her cihazın kendi ayarına
+dönüştürülür.)
 
-- **açık** (varsayılan): eşleştirilmiş her bilgisayar paylaşılan her cihazı kullanabilir;
-- **kısıtlı**: her cihaz için yalnızca izin verilen bilgisayarlar kullanabilir.
-
-Her cihaz bu varsayılanı değiştirebilir (varsayılanı izle / herkes / yalnızca seçili bilgisayarlar).
-Masaüstü uygulaması ve web arayüzü ilk açılışta hangisinin kullanılacağını sorar; ekransız
-kurulumlarda varsayılan **açık**tır. İzni olmayan bilgisayarlar cihazı "izin yok" olarak görür; izin
-kaldırıldığında etkin bağlantı hemen kesilir.
+Eşleştirme istekleri reddedilebilir ya da kalıcı olarak engellenebilir; engellenen bilgisayarlar "Ağdaki
+bilgisayarlar" sayfasında listelenir ve engel oradan kaldırılabilir.
 
 ```sh
-sudo usbnexus policy restricted     # veya: open; parametresiz çalıştırınca mevcut ayarı gösterir
+sudo usbnexus access                                     # paylaşılan cihazları kimler kullanabilir
+sudo usbnexus access 0781:5567:4C5300… --only laptop     # ya da: --everyone
 sudo usbnexus history               # eşleştirmeler, yanlış PIN'ler, kullanım, reddedilen istekler
 sudo usbnexus history --csv > kayit.csv
 ```
 
 Kullanım kaydı `usage.log` dosyasında tutulur: 90 gün (Ayarlar'dan değiştirilebilir), en fazla 10 MB.
+
+### Güncellemeler
+
+Hizmet GitHub'da günde bir kez yeni sürüm arar (Ayarlar → Güncellemeler; kapatılabilir). "Güncelle"
+düğmesi kuruluma uygun paketi (Windows kurulumu, `.deb`, `.rpm`) indirir, imzasını programa gömülü
+anahtarla doğrular ve kurar; hizmet kendiliğinden yeniden başlar. Elle yapılmış kurulumlar yalnızca
+bildirim alır.
+
+```sh
+sudo usbnexus update --check     # yalnızca bak
+sudo usbnexus update             # bak ve kur
+```
 
 ## Platform durumu
 

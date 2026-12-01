@@ -86,18 +86,67 @@ node --check apps/desktop/ui/app.js apps/desktop/ui/web.js
   Debian side to see Windows' mouse.
 
 ### Access control and usage log
-- `access.rs`: `Policy` (open/restricted, `None` in config until chosen →
-  open) and per-device `DeviceAccess` (default/open/selected + allowed
-  fingerprints; one list shared by "restricted default" and "selected").
+- `access.rs`: per-device `DeviceAccess` (open/selected + allowed
+  fingerprints; `default` = devices shared by 0.1.x = open). Chosen when a
+  device is shared (`set_shared` with `access`/`allowed`; the UI asks).
+  The 0.1.x server-wide `Policy` is only read from old configs:
+  `restricted` turns `default` devices into `selected` at start-up
+  (`DeviceAccess::migrate`), and is not written again (owner, 2026-11-30).
 - Server checks `Offered::allowed` on import (`ErrorCode::AccessDenied`) and
   marks listings (`allowed`). `Server::enforce()` disconnects sessions no
   longer allowed (called after every sharing/access change and `forget`).
-- API: `set_policy`, `set_device_access`, `set_client_access`, `usage`,
-  `set_usage_retention`; `status.policy_chosen` drives the first-run dialog.
-  CLI: `usbnexus policy [open|restricted]`, `usbnexus history [--csv]`.
+- API: `set_device_access`, `set_client_access`, `usage`,
+  `set_usage_retention`. CLI: `usbnexus access [DEVICE --everyone |
+  --only COMPUTER...]`, `usbnexus history [--csv]`. The UI does not show
+  devices a computer may not use.
 - `usage.rs`: JSON lines in `usage.log`, retention 90 days (configurable),
   capped at 10 MB. Repeated refusals of one device to one computer are
   logged once per hour.
+
+### Pairing by approval (owner, 2026-11-30)
+- `ClientMsg::PairRequest` → `PairCommit` (hash of the server nonce) →
+  `PairNonce` → `PairReveal` → both show `pairing::approval_code` (TLS
+  exporter + both nonces, server committed first: no grinding by a MITM)
+  → server waits for its user (`Server::pair_requests`,
+  `answer_pair_request`: accept / reject / block) → `PairAccepted`.
+  `Welcome::approval` tells old servers apart (`approval_unsupported` →
+  the UI falls back to the PIN dialog).
+- Limits: 2 min per request (`APPROVAL_TIMEOUT`); after 3 rejected or
+  unanswered requests 10 min wait (`TryLater`); one pending request per
+  computer, 5 at most. Blocked computers (`blocked.json`) are refused at
+  once, also with a correct PIN; `unblock` lifts it.
+- API: `request_pairing` (answers once the code is known) /
+  `pairing_progress` / `cancel_pairing`, `answer_pair_request`,
+  `status.pair_requests`, `peers.blocked`. The desktop app brings its
+  window forward on a new request (`watch_pair_requests`).
+
+### Interface of 1.0 (owner, 2026-11-30; mockup artifact FnZ45p6d1n2jAYJXDhhice)
+- Four pages: This computer (name + addresses from `status.addresses`,
+  "My USB devices" with shared ones first and a share dialog asking who,
+  "Devices I use" with pause/resume/remove), Computers on the network
+  (paired list incl. offline, found list with "Pair", blocked list with
+  "Unblock"; a paired computer opens a panel with its allowed devices,
+  "Add", details with the fingerprint, "Unpair"), History, Settings
+  (Updates card first). Sidebar foot: name + address. IP addresses stay
+  visible; fingerprints only under "Details".
+- Attachments can be paused (`set_attachment_paused`, `paused` in the
+  saved attachment, `AttachState::Paused`; not attached at start-up).
+
+### Updates from GitHub (owner, 2026-11-30)
+- `update.rs`: daily check of the releases (`updates.auto_check`,
+  `updates.prereleases`, started by `Daemon::check_updates_daily` in the
+  service only); `install_update` downloads the asset that fits
+  (`installer()`: Windows setup, deb via dpkg-query, rpm via rpm -qf),
+  verifies its `.minisig` against `PUBLIC_KEY` with trusted comment
+  `file:<asset name>`, then starts the installer detached (`setup.exe /S`;
+  apt/dnf/zypper in a transient `systemd-run` unit so the package scripts
+  can restart the service). Hand-made installs and macOS: notice only.
+- Signing: the secret key is the repository secret `MINISIGN_SECRET_KEY`
+  (a copy is in `~/.config/usbnexus-release/` on the owner's dev machine);
+  `release.yml` signs every asset and fails without it.
+- API: `update_status`, `check_updates`, `install_update`,
+  `set_update_settings`, `status.update_available`. CLI: `usbnexus update
+  [--check]`. Desktop: `open_url` (project pages only) for release notes.
 
 ## Agreed features (owner, 2026-09-26)
 
@@ -274,9 +323,12 @@ node --check apps/desktop/ui/app.js apps/desktop/ui/web.js
 ### Releases
 - `CHANGELOG.md` holds one section per version (English, `---`, Turkish);
   `release.yml` copies the tagged version's section into the draft
-  release (`name: USB Nexus vX`, pre-release). Tags cannot be pushed from
-  the session's git proxy: run `release.yml` on `main` with the `tag`
-  input instead. Bump `Cargo.toml` and `tauri.conf.json` together.
+  release (`name: USB Nexus vX`); a tag with `-` (v1.1.0-beta.1) is a
+  pre-release, others are releases. Pushing a `v*` tag starts it (from the
+  local dev machine push with `gh auth git-credential`, see memory); the
+  workflow can also be run with the `tag` input. Bump `Cargo.toml` and
+  `tauri.conf.json` together. macOS is not built (owner, 2026-11-30).
+- 1.0.0 (2026-12-01): first stable version (owner: "tested everywhere").
 
 ## Pending end-to-end tests (to run with real hardware)
 

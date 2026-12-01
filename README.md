@@ -28,10 +28,11 @@ USB device → Computer A (USB Nexus server)
 
 Built for more than basic USB/IP
 USB Nexus builds on USB/IP technology and adds the features needed for a complete, manageable system:
-Secure pairing — computers are paired once with a PIN and communicate through mutually authenticated TLS 1.3.
+Secure pairing — computers are paired once: the other computer's user accepts after comparing a six-digit code (or a PIN is typed), and they communicate through mutually authenticated TLS 1.3.
 Automatic discovery — find USB Nexus computers on the local network without manually entering addresses.
 Automatic reconnection — restore saved device connections after interruptions.
-Access control — decide which paired computers may use each shared device.
+Access control — when sharing a device, choose whether every paired computer or only selected ones may use it.
+Updates — new versions are found on GitHub and installed with one click (signed packages).
 Queues and handover — let several computers request the same device, one at a time.
 Cross-platform apps — desktop support for Windows, Linux, and macOS, plus a web interface for headless servers.
 English and Turkish interface — the application follows the operating system language, with manual language selection available.
@@ -39,7 +40,8 @@ Our goal is simple: make USB over IP secure, approachable, and practical.
 Secure, easy-to-install USB over IP (in development).
 
 - USB devices of one computer are used on another over the network, as if plugged in locally.
-- TLS 1.3 with certificate-based mutual authentication; computers are paired once with a PIN.
+- TLS 1.3 with certificate-based mutual authentication; computers are paired once, by approval or
+  with a PIN, and then both may use each other's shared devices.
 - Servers on the local network are found automatically (mDNS); connections come back on their own
   after a network drop, a service restart or replugging the device.
 - A desktop app (Windows, Linux, macOS), a web interface for headless servers, and installers.
@@ -74,8 +76,8 @@ a translation is incomplete. Installer texts are generated from the same files.
 
 | | |
 |---|---|
-| <img src="docs/screenshots/remote-en.png" width="400" alt="Devices shared by another computer"> | <img src="docs/screenshots/details-en.png" width="400" alt="Device details: permissions, current user, queue and handover"> |
-| <img src="docs/screenshots/pin-en.png" width="400" alt="Pairing PIN"> | |
+| <img src="docs/screenshots/network-en.png" width="400" alt="Computers on the network and the devices one of them shares"> | <img src="docs/screenshots/share-en.png" width="400" alt="Sharing a device: who may use it"> |
+| <img src="docs/screenshots/request-en.png" width="400" alt="Another computer asks to pair: compare the code and accept"> | |
 
 The app runs as an unprivileged user and asks the **USB Nexus service** (`usbnexus daemon`) in the
 background to do the work. Sharing and connections continue when the window is closed; after a
@@ -176,13 +178,13 @@ sudo usbnexus pin                           # (for a running server) new PIN
 # Client (the computer that will use the device)
 sudo modprobe vhci-hcd                      # only when the service is not running
 sudo usbnexus discover                      # finds servers on the network
-sudo usbnexus pair office-pc                # asks for the PIN and pairs (once)
+sudo usbnexus pair office-pc                # office-pc's user accepts (or: --pin 123456)
 sudo usbnexus list office-pc                # lists shared devices
 sudo usbnexus attach office-pc 1-2          # attaches the device; reconnects by itself
 ```
 
 The connection is encrypted with TLS 1.3. Both sides verify each other with the certificate
-fingerprint recorded during PIN pairing. When the server's IP address changes, the client finds it
+fingerprint recorded during pairing. When the server's IP address changes, the client finds it
 again on the local network (mDNS) by its fingerprint.
 
 ### Devices that are unplugged and replugged
@@ -205,23 +207,35 @@ sudo usbnexus attach office-pc 0781:5567:4C5300…      # by identity (a bus id 
 
 ### Access control and usage log
 
-Identity is per computer (the paired certificate). Pairing is always required; on top of that:
+Identity is per computer (the paired certificate) and pairing is always required. When a device is
+shared, the app asks who may use it: **every paired computer** or **only selected computers**; this
+can be changed later in the device's details. Devices a computer may not use are not offered to it;
+revoking permission disconnects an active session immediately. (Up to 0.1.x a server-wide
+"restricted" policy existed; it is turned into the setting of each device when upgrading.)
 
-- **open** (default): every paired computer may use every shared device;
-- **restricted**: per device, only the allowed computers.
-
-Each device can override the default (follow the default / everyone / selected computers only).
-The desktop app and the web interface ask on first run which default to use; headless installs
-default to **open**. Computers without permission see the device as "no permission"; revoking
-permission disconnects an active session immediately.
+Pairing requests can be rejected or blocked for good; blocked computers are listed under
+"Computers on the network", where they can be unblocked.
 
 ```sh
-sudo usbnexus policy restricted     # or: open; without an argument it shows the current setting
+sudo usbnexus access                                     # who may use each shared device
+sudo usbnexus access 0781:5567:4C5300… --only laptop     # or: --everyone
 sudo usbnexus history               # pairings, wrong PINs, use, refused requests
 sudo usbnexus history --csv > log.csv
 ```
 
 The usage log is kept in `usage.log`: 90 days (adjustable in Settings), at most 10 MB.
+
+### Updates
+
+The service looks for a new release on GitHub once a day (Settings → Updates; can be turned off).
+"Update" downloads the package that fits the installation (Windows setup, `.deb`, `.rpm`), checks
+its signature against the key built into the program and installs it; the service restarts by
+itself. Installations made by hand only get the notice.
+
+```sh
+sudo usbnexus update --check     # only look
+sudo usbnexus update             # look and install
+```
 
 ## Platform status
 

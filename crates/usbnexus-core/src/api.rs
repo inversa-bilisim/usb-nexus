@@ -246,6 +246,9 @@ pub struct StatusView {
     pub fingerprint: String,
     pub version: String,
     pub listen: String,
+    /// This computer's addresses on the local network (IPv4 first).
+    #[serde(default)]
+    pub addresses: Vec<String>,
     pub pairing: Option<PairingView>,
     /// Other computers asking to pair, waiting for an answer.
     #[serde(default)]

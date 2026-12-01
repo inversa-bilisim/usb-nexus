@@ -249,6 +249,24 @@ fn usage_entry(ev: &ServerEvent) -> UsageEntry {
     }
 }
 
+/// This computer's addresses other computers can reach: IPv4 first, then
+/// IPv6 (not link-local), without loopback and duplicates.
+fn local_addresses() -> Vec<String> {
+    let Ok(ifs) = if_addrs::get_if_addrs() else { return vec![] };
+    let mut v4 = vec![];
+    let mut v6 = vec![];
+    for i in ifs.iter().filter(|i| !i.is_loopback()) {
+        match i.ip() {
+            std::net::IpAddr::V4(a) if !a.is_link_local() => v4.push(a.to_string()),
+            std::net::IpAddr::V6(a) if (a.segments()[0] & 0xffc0) != 0xfe80 => v6.push(a.to_string()),
+            _ => {}
+        }
+    }
+    v4.extend(v6);
+    v4.dedup();
+    v4
+}
+
 /// Whether a saved attachment key refers to a device listed by a server.
 fn refers_to(saved: &str, id: &str, busid: Option<&str>) -> bool {
     saved == id || (DeviceId::parse(saved).is_legacy() && Some(saved) == busid)
@@ -1087,6 +1105,7 @@ impl Daemon {
                     fingerprint: inner.fingerprint.clone(),
                     version: env!("CARGO_PKG_VERSION").to_string(),
                     listen: inner.listen.clone(),
+                    addresses: local_addresses(),
                     pairing: inner
                         .server
                         .pairing()

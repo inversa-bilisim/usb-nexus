@@ -18,12 +18,12 @@ const state = {
   languages: [],
   messages: {},
   view: "this",
-  remote: null, // { fingerprint, name } when browsing a server's devices
+  selected: null, // fingerprint of the computer shown on the network page
   status: null,
   attachmentsCount: 0,
   serviceDown: false,
   pollTimer: null,
-  policyAsked: false,
+  shownRequests: new Set(), // pairing requests already put on screen
 };
 
 // ---------------------------------------------------------------- i18n
@@ -201,8 +201,6 @@ function openModal(content, { onClose, wide = false } = {}) {
 const VIEWS = [
   ["this", "computer", "gui-nav-this-computer"],
   ["network", "network", "gui-nav-network"],
-  ["connected", "plug", "gui-nav-connected"],
-  ["paired", "link", "gui-nav-paired"],
   ["history", "clock", "gui-nav-history"],
   ["settings", "settings", "gui-nav-settings"],
 ];
@@ -212,10 +210,10 @@ function roles() {
   return (state.status && state.status.roles) || { server: true, client: true };
 }
 
-/** Views of the roles this computer has; the others are not shown at all. */
+/** The pages; sections of a role this computer does not have are hidden
+ * on the pages themselves. */
 function visibleViews() {
-  const r = roles();
-  return VIEWS.filter(([id]) => (id !== "this" || r.server) && ((id !== "network" && id !== "connected") || r.client));
+  return VIEWS;
 }
 
 function renderSidebar() {
@@ -232,7 +230,6 @@ function renderSidebar() {
         },
         icon(ic),
         h("span", {}, t(key)),
-        id === "connected" && state.attachmentsCount > 0 ? h("span", { class: "nav-count" }, state.attachmentsCount) : null,
       ),
     ),
   );
@@ -242,7 +239,7 @@ function renderSidebar() {
     ...(state.status
       ? [
           h("div", { class: "me-name", title: t("gui-nav-this-computer") }, state.status.name),
-          h("div", { class: "me-fp", title: t("gui-fingerprint") }, shortFp(state.status.fingerprint)),
+          (state.status.addresses || []).length ? h("div", { class: "me-fp" }, state.status.addresses[0]) : null,
         ]
       : []),
   );
@@ -263,7 +260,6 @@ function renderSidebar() {
 
 function go(view) {
   state.view = view;
-  state.remote = null;
   render();
   document.getElementById("main").focus();
 }
@@ -302,9 +298,65 @@ function accessLabel(d) {
   return n ? t("gui-access-some", { count: n }) : t("gui-access-nobody");
 }
 
-// This computer: local devices and sharing.
+// ---------------------------------------------------------------- this computer
+
+/** Address part of `host:port` (brackets of IPv6 removed). */
+function hostOf(addr) {
+  return (addr || "").replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
+}
+
+/** m:ss */
+function mmss(secs) {
+  const s = Math.max(0, Math.round(secs));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function sectionHead(title, hint) {
+  return h(
+    "div",
+    { class: "section-head" },
+    h("h2", { class: "section-title" }, title),
+    hint ? h("span", { class: "muted small-text" }, hint) : null,
+  );
+}
+
+/** Paired computers (both directions are one pairing), by name. */
+function pairedComputers(peers) {
+  const all = new Map();
+  for (const p of [...peers.servers, ...peers.clients]) {
+    const had = all.get(p.fingerprint);
+    all.set(p.fingerprint, { ...p, ...(had || {}), last_addr: (had && had.last_addr) || p.last_addr });
+  }
+  return [...all.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// This computer: its name and address, its USB devices (sharing), and the
+// devices of other computers it uses.
 async function pageThis() {
+  const r = roles();
+  const status = state.status || (await api("status"));
+  const header = h(
+    "section",
+    { class: "me-card" },
+    h("div", { class: "tile on big" }, icon("computer")),
+    h(
+      "div",
+      { class: "row-body" },
+      h("h1", {}, status.name),
+      h("div", { class: "row-meta" }, ...(status.addresses || []).slice(0, 2).map((a) => h("span", { class: "mono" }, a))),
+    ),
+    h("span", { class: "badge ok" }, t("gui-service-running")),
+  );
+  const parts = [header];
+  if (r.server) parts.push(...(await myDevicesSection()));
+  if (r.client) parts.push(...(await attachedSection()));
+  return parts;
+}
+
+async function myDevicesSection() {
   const devices = await api("local_devices");
+  // Shared devices first.
+  devices.sort((a, b) => Number(b.shared) - Number(a.shared));
   const rows = devices.map((d) => {
     names.put("local", d.id, deviceName(d));
     const toggle = h("button", {
@@ -313,27 +365,30 @@ async function pageThis() {
       "aria-checked": String(d.shared),
       "aria-label": t("gui-share") + " " + deviceName(d),
       title: t("gui-share"),
-      onclick: () =>
-        act(async () => {
-          toggle.disabled = true;
-          await api("set_shared", { device: d.id, shared: !d.shared });
-          await refresh();
-          if (!d.shared) await askWhoMayUse(d.id);
-        }),
     });
-    toggle.addEventListener("click", (e) => e.stopPropagation());
-    let badge;
+    toggle.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!d.shared) return act(() => shareDialog(d));
+      act(async () => {
+        toggle.disabled = true;
+        await api("set_shared", { device: d.id, shared: false });
+        await refresh();
+      });
+    });
+    let use = null;
     if (d.used_by) {
       const waiting = (d.queue || []).length;
-      const text = waiting
-        ? t("gui-used-by-waiting", { name: d.used_by, count: waiting })
-        : t("gui-used-by", { name: d.used_by });
-      badge = h("span", { class: "badge accent" }, text);
-    } else if (!d.present) badge = h("span", { class: "badge warn" }, t("gui-not-plugged-in"));
-    else if (d.shared) badge = h("span", { class: "badge ok" }, t("gui-shared"));
-    else badge = h("span", { class: "badge" }, t("gui-not-shared"));
+      use = h(
+        "span",
+        { class: "badge ok" },
+        waiting ? t("gui-used-by-waiting", { name: d.used_by, count: waiting }) : t("gui-used-by", { name: d.used_by }),
+      );
+    } else if (!d.present) use = h("span", { class: "badge warn" }, t("gui-not-plugged-in"));
+    const n = (d.access && d.access.allowed && d.access.allowed.length) || 0;
+    const access = d.shared
+      ? h("span", { class: "badge accent plain", title: accessLabel(d) }, d.open_to_all ? t("gui-badge-everyone") : t("gui-badge-computers", { count: n }))
+      : null;
     // Shared devices open their details (use, queue, handover, access).
-    const access = d.shared ? h("span", { class: "muted small-text" }, icon("shield"), " ", accessLabel(d)) : null;
     const open = () => act(() => deviceDialog(d.id));
     return h(
       "div",
@@ -344,26 +399,155 @@ async function pageThis() {
         onclick: d.shared ? open : null,
         onkeydown: d.shared ? (e) => e.key === "Enter" && open() : null,
       },
+      toggle,
       h("div", { class: "tile" + (d.shared && d.present ? " on" : "") }, icon("usb")),
-      h("div", { class: "row-body" }, h("div", { class: "row-title" }, deviceName(d)), deviceMeta(d)),
-      h("div", { class: "row-end" }, access, badge, toggle, d.shared ? icon("chevron") : null),
+      h(
+        "div",
+        { class: "row-body" },
+        h("div", { class: "row-title" }, deviceName(d)),
+        deviceMeta(d, [h("span", {}, d.shared ? t("gui-shared") : t("gui-not-shared"))]),
+      ),
+      h("div", { class: "row-end" }, use, access, d.shared ? icon("chevron") : null),
     );
   });
-  return [
-    pageHead(
-      t("gui-this-title"),
-      t("gui-this-subtitle"),
-      h("button", { class: "btn primary", onclick: () => act(showPin) }, icon("plus"), t("gui-pair-new")),
-    ),
-    list(rows, t("gui-no-local-devices")),
-  ];
+  return [sectionHead(t("gui-my-devices"), t("gui-my-devices-hint")), list(rows, t("gui-no-local-devices"))];
 }
 
-// Pairing PIN shown on this computer.
+// Sharing a device: who may use it.
+async function shareDialog(d) {
+  const computers = pairedComputers(await api("peers"));
+  const boxes = computers.map((p) =>
+    h(
+      "label",
+      { class: "check" },
+      h("input", { type: "checkbox", value: p.fingerprint }),
+      h("span", {}, p.name),
+      p.last_addr ? h("span", { class: "mono muted" }, hostOf(p.last_addr)) : null,
+    ),
+  );
+  const listBox = h("div", { class: "checks indent" }, boxes.length ? boxes : h("div", { class: "muted" }, t("gui-no-paired-yet")));
+  const errorEl = h("div", { class: "form-error", role: "alert" });
+  const form = h(
+    "form",
+    {
+      onchange: () => update(),
+      onsubmit: async (e) => {
+        e.preventDefault();
+        errorEl.textContent = "";
+        const selected = checkedValue(form, "mode") === "selected";
+        try {
+          await api("set_shared", {
+            device: d.id,
+            shared: true,
+            access: selected ? "selected" : "open",
+            allowed: selected ? [...listBox.querySelectorAll("input:checked")].map((i) => i.value) : null,
+          });
+          close();
+          refresh();
+        } catch (err) {
+          if (!(err instanceof ServiceDown)) errorEl.textContent = errorText(err);
+        }
+      },
+    },
+    h("h2", {}, t("gui-share-title", { name: deviceName(d) })),
+    h("p", {}, t("gui-share-body")),
+    h(
+      "div",
+      { class: "choices" },
+      choice("mode", "open", true, t("gui-access-mode-open"), t("gui-access-mode-open-body")),
+      choice("mode", "selected", false, t("gui-access-mode-selected"), t("gui-access-mode-selected-body")),
+    ),
+    listBox,
+    h("p", { class: "note muted" }, t("gui-share-later")),
+    errorEl,
+    h(
+      "div",
+      { class: "modal-actions" },
+      h("button", { class: "btn", type: "button", onclick: () => close() }, t("gui-cancel")),
+      h("button", { class: "btn primary", type: "submit" }, t("gui-share")),
+    ),
+  );
+  const update = () => {
+    listBox.hidden = checkedValue(form, "mode") !== "selected";
+  };
+  update();
+  const close = openModal(form);
+}
+
+// Remote devices attached to this computer.
+function attachBadge(a) {
+  switch (a.state) {
+    case "attached":
+      return h("span", { class: "badge ok" }, t("gui-state-attached"));
+    case "connecting":
+      return h("span", { class: "badge busy accent" }, t("gui-state-connecting"));
+    case "retrying":
+      return h("span", { class: "badge busy warn" }, t("gui-state-retrying", { seconds: a.seconds }));
+    case "waiting":
+      return a.error && a.error.code === "access_denied"
+        ? h("span", { class: "badge danger" }, t("gui-no-permission"))
+        : h("span", { class: "badge busy warn" }, t("gui-state-waiting-device"));
+    case "queued":
+      return h("span", { class: "badge busy warn" }, t("gui-state-queued", { position: a.position }));
+    case "paused":
+      return h("span", { class: "badge" }, t("gui-state-paused"));
+    case "stopped":
+      return h("span", { class: "badge" }, t("gui-state-stopped"));
+    default:
+      return h("span", { class: "badge danger" }, t("gui-state-failed"));
+  }
+}
+
+async function attachedSection() {
+  const items = await api("attachments");
+  state.attachmentsCount = items.filter((a) => a.state === "attached").length;
+  const rows = items.map((a) => {
+    const title = a.name || names.get(a.server, a.device) || t("gui-unnamed-device");
+    const paused = a.state === "paused";
+    const ended = a.state === "failed" || a.state === "stopped";
+    const call = (cmd, args) => () => act(async () => (await api(cmd, { server: a.server, device: a.device, ...args }), refresh()));
+    // Technical detail stays available as a tooltip.
+    const detail =
+      a.state === "failed"
+        ? h("div", { class: "error-line", title: a.error.message }, errorText(a.error))
+        : a.state === "retrying" && a.error
+          ? h("div", { class: "row-meta", title: a.error.message }, errorText(a.error))
+          : null;
+    return h(
+      "div",
+      { class: "row" },
+      h("div", { class: "tile" + (a.state === "attached" ? " on" : "") }, icon("plug")),
+      h(
+        "div",
+        { class: "row-body" },
+        h("div", { class: "row-title" }, title),
+        h("div", { class: "row-meta" }, h("span", {}, t("gui-from-computer", { name: a.server_name || shortFp(a.server) }))),
+        detail,
+      ),
+      h(
+        "div",
+        { class: "row-end" },
+        attachBadge(a),
+        ended
+          ? h("button", { class: "btn", onclick: call("attach") }, t("gui-reconnect"))
+          : h(
+              "button",
+              { class: "btn" + (paused ? " primary" : ""), onclick: call("set_attachment_paused", { paused: !paused }) },
+              paused ? t("gui-resume") : t("gui-pause"),
+            ),
+        h("button", { class: "btn danger", onclick: call("detach") }, t("gui-delete")),
+      ),
+    );
+  });
+  return [sectionHead(t("gui-attached-title"), t("gui-attached-hint")), list(rows, t("gui-attached-empty"))];
+}
+
+// Pairing PIN shown on this computer (for computers that cannot ask for
+// approval, or when nobody is at this one).
 async function showPin() {
-  let view = await api("open_pairing", { seconds: 300 });
+  const view = await api("open_pairing", { seconds: 300 });
   const total = view.remaining_secs;
-  const clientsBefore = new Set((await api("peers")).clients.map((p) => p.fingerprint));
+  const before = new Set(pairedComputers(await api("peers")).map((p) => p.fingerprint));
   const pinEl = h("div", { class: "pin", "aria-live": "polite" }, view.pin.replace(/(\d{3})(\d{3})/, "$1 $2"));
   const bar = h("div");
   bar.style.width = "100%";
@@ -394,12 +578,11 @@ async function showPin() {
     }
     clearInterval(timer);
     // The window closes after a successful pairing; find who joined.
-    const peers = await api("peers").catch(() => ({ clients: [] }));
-    const added = peers.clients.find((p) => !clientsBefore.has(p.fingerprint));
+    const peers = await api("peers").catch(() => null);
+    const added = peers && pairedComputers(peers).find((p) => !before.has(p.fingerprint));
     if (added) {
       close();
       toast(t("gui-pair-done", { name: added.name }));
-      if (s.policy === "restricted") await act(() => clientDevicesDialog(added, { afterPairing: true }));
       refresh();
     } else {
       pinEl.textContent = "— — —";
@@ -410,95 +593,344 @@ async function showPin() {
   timer = setInterval(tick, 1000);
 }
 
-// Network: discovered and paired servers.
-let lastDiscovery = null;
+// ---------------------------------------------------------------- network
 
+let lastDiscovery = null;
+let lastDiscoveryAt = 0;
+let discovering = false;
+// Devices of paired computers: fingerprint -> { at, devices, error, loading }.
+const remoteCache = new Map();
+
+/** Looks for computers on the network (again after 30 s, or when asked). */
+async function discover(force) {
+  if (discovering || (!force && lastDiscovery && Date.now() - lastDiscoveryAt < 30000)) return;
+  discovering = true;
+  try {
+    lastDiscovery = await api("discover", { seconds: 3 });
+  } catch (err) {
+    if (!(err instanceof ServiceDown)) toast(errorText(err), "error");
+    lastDiscovery = lastDiscovery || [];
+  } finally {
+    lastDiscoveryAt = Date.now();
+    discovering = false;
+  }
+  if (state.view === "network" && document.getElementById("modal").hidden) render();
+}
+
+/** Fetches the devices a paired computer shares, in the background. */
+function loadRemote(fp) {
+  const c = remoteCache.get(fp) || {};
+  if (c.loading || (c.at && Date.now() - c.at < 2000)) return c;
+  c.loading = true;
+  remoteCache.set(fp, c);
+  api("remote_devices", { server: fp })
+    .then(
+      (devices) => Object.assign(c, { devices, error: null, at: Date.now() }),
+      (err) => {
+        if (!(err instanceof ServiceDown)) Object.assign(c, { error: err, at: Date.now() });
+      },
+    )
+    .finally(() => {
+      c.loading = false;
+      if (state.view === "network" && state.selected === fp && document.getElementById("modal").hidden) render();
+    });
+  return c;
+}
+
+function computerRow(p, { selected, end, onclick }) {
+  return h(
+    "div",
+    {
+      class: "row compact" + (onclick ? " clickable" : "") + (selected ? " selected" : "") + (p.online === false ? " absent" : ""),
+      role: onclick ? "button" : null,
+      tabindex: onclick ? "0" : null,
+      onclick,
+      onkeydown: onclick ? (e) => e.key === "Enter" && onclick() : null,
+    },
+    h("div", { class: "tile" + (p.online ? " on" : "") }, icon(p.blocked ? "shield" : "computer")),
+    h(
+      "div",
+      { class: "row-body" },
+      h("div", { class: "row-title" }, p.name),
+      h("div", { class: "row-meta" }, p.online === false ? h("span", {}, t("gui-offline")) : p.address ? h("span", { class: "mono" }, hostOf(p.address)) : null),
+    ),
+    h("div", { class: "row-end" }, end),
+  );
+}
+
+// Computers on the network: paired ones (click to see their devices), the
+// others with a "Pair" button, and blocked ones.
 async function pageNetwork() {
-  if (state.remote) return pageRemote();
   const peers = await api("peers");
-  const busy = h("span", { class: "badge busy" }, t("gui-searching"));
-  const listEl = h("div");
-  const draw = (found) => {
-    const byFp = new Map();
-    for (const d of found || []) byFp.set(d.fingerprint, d);
-    for (const p of peers.servers) {
-      if (!byFp.has(p.fingerprint)) {
-        byFp.set(p.fingerprint, { name: p.name, fingerprint: p.fingerprint, address: p.last_addr, paired: true });
-      }
-    }
-    const rows = [...byFp.values()]
-      .sort((a, b) => Number(b.paired) - Number(a.paired) || a.name.localeCompare(b.name))
-      .map((d) => {
-        const open = () => {
-          state.remote = { fingerprint: d.fingerprint, name: d.name };
-          render();
-        };
-        return h(
-          "div",
-          {
-            class: "row" + (d.paired ? " clickable" : ""),
-            onclick: d.paired ? open : null,
-            tabindex: d.paired ? "0" : null,
-            onkeydown: d.paired ? (e) => e.key === "Enter" && open() : null,
-          },
-          h("div", { class: "tile" + (d.paired ? " on" : "") }, icon("computer")),
-          h(
-            "div",
-            { class: "row-body" },
-            h("div", { class: "row-title" }, d.name),
-            h(
-              "div",
-              { class: "row-meta" },
-              d.address ? h("span", { class: "mono" }, d.address) : null,
-              h("span", { class: "mono", title: t("gui-fingerprint") }, shortFp(d.fingerprint)),
-            ),
-          ),
-          h(
-            "div",
-            { class: "row-end" },
-            d.paired
-              ? [h("span", { class: "badge ok" }, t("gui-paired")), icon("chevron")]
-              : h(
-                  "button",
-                  {
-                    class: "btn primary",
-                    onclick: (e) => {
-                      e.stopPropagation();
-                      pairDialog(d.name, d.address);
-                    },
-                  },
-                  t("gui-pair"),
-                ),
-          ),
-        );
-      });
-    listEl.replaceChildren(list(rows, found === null ? t("gui-searching") : t("gui-none-found")));
-  };
-  const discover = async () => {
-    busy.hidden = false;
-    try {
-      lastDiscovery = await api("discover", { seconds: 3 });
-    } catch (err) {
-      if (!(err instanceof ServiceDown)) toast(errorText(err), "error");
-      lastDiscovery = lastDiscovery || [];
-    }
-    busy.hidden = true;
-    if (state.view === "network" && !state.remote) draw(lastDiscovery);
-  };
-  draw(lastDiscovery);
-  discover();
+  discover(false);
+  const found = new Map((lastDiscovery || []).map((d) => [d.fingerprint, d]));
+  const paired = pairedComputers(peers).map((p) => {
+    const d = found.get(p.fingerprint);
+    const c = remoteCache.get(p.fingerprint);
+    const reachable = c && c.devices && !c.error && Date.now() - c.at < 15000;
+    return { ...p, name: (d && d.name) || p.name, address: (d && d.address) || p.last_addr, online: !!d || !!reachable };
+  });
+  paired.sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
+  const known = new Set([...paired, ...peers.blocked].map((p) => p.fingerprint));
+  const others = (lastDiscovery || []).filter((d) => !known.has(d.fingerprint));
+  if (state.selected && !paired.some((p) => p.fingerprint === state.selected)) state.selected = null;
+  if (!state.selected && paired.length) state.selected = (paired.find((p) => p.online) || paired[0]).fingerprint;
+
+  const pairedRows = paired.map((p) =>
+    computerRow(p, {
+      selected: p.fingerprint === state.selected,
+      end: icon("chevron"),
+      onclick: () => {
+        state.selected = p.fingerprint;
+        render();
+      },
+    }),
+  );
+  const foundRows = others.map((d) =>
+    computerRow(d, {
+      end: h("button", { class: "btn primary small", onclick: () => act(() => requestPairing(d.address, d.name)) }, t("gui-pair")),
+    }),
+  );
+  const blockedRows = peers.blocked.map((p) =>
+    computerRow(
+      { ...p, address: p.last_addr, blocked: true },
+      {
+        end: h(
+          "button",
+          { class: "btn small", onclick: () => act(async () => (await api("unblock", { fingerprint: p.fingerprint }), render())) },
+          t("gui-unblock"),
+        ),
+      },
+    ),
+  );
+  const left = h(
+    "div",
+    { class: "net-list" },
+    h("h2", { class: "section-title" }, t("gui-paired-section")),
+    list(pairedRows, t("gui-no-paired-yet")),
+    h("h2", { class: "section-title" }, t("gui-found-section"), discovering ? h("span", { class: "badge busy" }, t("gui-searching")) : null),
+    list(foundRows, lastDiscovery === null ? t("gui-searching") : t("gui-none-found")),
+    blockedRows.length ? [h("h2", { class: "section-title" }, t("gui-blocked-section")), list(blockedRows, "")] : null,
+  );
+  const selected = paired.find((p) => p.fingerprint === state.selected);
+  const right = selected ? computerPanel(selected) : h("section", { class: "panel empty-panel" }, h("p", { class: "muted" }, t("gui-pick-computer")));
   return [
     pageHead(
       t("gui-network-title"),
       t("gui-network-subtitle"),
-      busy,
-      h("button", { class: "btn", onclick: () => pairDialog(null, "") }, icon("plus"), t("gui-add-by-address")),
-      h("button", { class: "btn", onclick: discover, title: t("gui-refresh") }, icon("refresh"), t("gui-refresh")),
+      h("button", { class: "btn", onclick: () => addressDialog() }, icon("plus"), t("gui-add-by-address")),
+      h("button", { class: "btn", onclick: () => act(showPin) }, t("gui-pin-of-this")),
+      h("button", { class: "btn", onclick: () => discover(true) }, icon("refresh"), t("gui-refresh")),
     ),
-    listEl,
+    h("div", { class: "net-split" }, left, right),
   ];
 }
 
+// One paired computer: the devices it lets this computer use, and its details.
+function computerPanel(p) {
+  const c = loadRemote(p.fingerprint);
+  let body;
+  if (!roles().client) body = h("p", { class: "muted" }, t("gui-panel-no-client"));
+  else if (c.devices && !c.error) {
+    const rows = c.devices
+      .filter((d) => d.allowed)
+      .map((d) => {
+        names.put(p.fingerprint, d.id, deviceName(d));
+        const add = h(
+          "button",
+          {
+            class: "btn small" + (d.in_use ? "" : " primary"),
+            title: d.present ? null : t("gui-connect-when-plugged-in"),
+            onclick: () =>
+              act(async () => {
+                await api("attach", { server: p.fingerprint, device: d.id });
+                toast(t("gui-state-connecting") + " " + deviceName(d));
+                remoteCache.delete(p.fingerprint);
+                setTimeout(refresh, 800);
+              }),
+          },
+          icon("plus"),
+          t("gui-add"),
+        );
+        const end = d.attached_here
+          ? h("span", { class: "badge ok" }, t("gui-added-here"))
+          : [
+              d.in_use ? h("span", { class: "badge warn" }, t("gui-in-use-elsewhere")) : null,
+              d.present ? null : h("span", { class: "badge warn" }, t("gui-not-plugged-in")),
+              add,
+            ];
+        return h(
+          "div",
+          { class: "row" + (d.present ? "" : " absent") },
+          h("div", { class: "tile" + (d.attached_here ? " on" : "") }, icon("usb")),
+          h("div", { class: "row-body" }, h("div", { class: "row-title" }, deviceName(d)), deviceMeta(d)),
+          h("div", { class: "row-end" }, end),
+        );
+      });
+    body = [list(rows, t("gui-no-remote-devices")), h("p", { class: "note muted" }, t("gui-only-allowed-note"))];
+  } else if (c.error) body = h("p", { class: "form-error", title: c.error.message || "" }, errorText(c.error));
+  else body = h("p", { class: "muted" }, t("gui-loading"));
+  return h(
+    "section",
+    { class: "panel" },
+    h(
+      "div",
+      { class: "panel-head" },
+      h("div", { class: "tile on" }, icon("computer")),
+      h(
+        "div",
+        { class: "row-body" },
+        h("h2", {}, p.name),
+        h(
+          "div",
+          { class: "row-meta" },
+          p.address ? h("span", { class: "mono" }, hostOf(p.address)) : null,
+          p.paired_at ? h("span", {}, t("gui-paired-on", { date: new Date(p.paired_at * 1000).toLocaleDateString(state.lang || undefined) })) : null,
+        ),
+      ),
+      h("span", { class: "badge" + (p.online ? " ok" : "") }, p.online ? t("gui-online") : t("gui-offline")),
+    ),
+    h("div", { class: "panel-body" }, h("h3", { class: "section-title" }, t("gui-shared-devices")), body),
+    h(
+      "div",
+      { class: "panel-foot" },
+      h("details", { class: "details" }, h("summary", {}, t("gui-details")), h("div", {}, t("gui-fingerprint"), ": ", h("span", { class: "mono" }, shortFp(p.fingerprint)))),
+      h("button", { class: "btn danger", onclick: () => confirmForget(p) }, t("gui-unpair")),
+    ),
+  );
+}
+
+function confirmForget(p) {
+  const close = openModal([
+    h("h2", {}, t("gui-unpair")),
+    h("p", {}, t("gui-remove-confirm", { name: p.name })),
+    h(
+      "div",
+      { class: "modal-actions" },
+      h("button", { class: "btn", onclick: () => close() }, t("gui-cancel")),
+      h(
+        "button",
+        {
+          class: "btn primary",
+          onclick: () =>
+            act(async () => {
+              await api("forget", { fingerprint: p.fingerprint });
+              remoteCache.delete(p.fingerprint);
+              close();
+              refresh();
+            }),
+        },
+        t("gui-unpair"),
+      ),
+    ),
+  ]);
+}
+
+/** After a pairing: show the new computer's devices. */
+function pairedWith(peer) {
+  toast(t("gui-pair-done", { name: peer.name }));
+  state.view = "network";
+  state.selected = peer.fingerprint;
+  remoteCache.delete(peer.fingerprint);
+  lastDiscoveryAt = 0;
+  refresh();
+}
+
+// Asks the computer at `address` to accept pairing; shows the code to
+// compare while waiting.
+async function requestPairing(address, name) {
+  const first = await api("request_pairing", { address });
+  if (first.state !== "waiting") return pairingDone(first, address, name);
+  const host = first.server_name || name;
+  const bar = h("div");
+  bar.style.width = "100%";
+  const label = h("div", { class: "meter-label" });
+  let timer;
+  let finished = false;
+  const close = openModal(
+    [
+      h("h2", {}, t("gui-request-title", { name: host })),
+      h("p", {}, t("gui-request-body", { name: host })),
+      h("div", { class: "pin", "aria-label": first.code || "" }, first.code || "— — —"),
+      h("div", { class: "meter" }, bar),
+      label,
+      h(
+        "div",
+        { class: "modal-actions spread" },
+        h("button", { class: "btn ghost", onclick: () => (close(), pairDialog(host, address)) }, t("gui-pair-with-pin")),
+        h("button", { class: "btn", onclick: () => close() }, t("gui-cancel")),
+      ),
+    ],
+    {
+      onClose: () => {
+        clearInterval(timer);
+        if (!finished) api("cancel_pairing", { id: first.id }).catch(() => {});
+      },
+    },
+  );
+  const tick = async () => {
+    let v;
+    try {
+      v = await api("pairing_progress", { id: first.id });
+    } catch {
+      return;
+    }
+    if (v.state === "waiting") {
+      bar.style.width = `${(100 * v.remaining_secs) / 120}%`;
+      label.textContent = t("gui-request-remaining", { time: mmss(v.remaining_secs) });
+      return;
+    }
+    finished = true;
+    close();
+    pairingDone(v, address, host);
+  };
+  label.textContent = t("gui-request-remaining", { time: mmss(first.remaining_secs) });
+  timer = setInterval(tick, 1000);
+}
+
+function pairingDone(v, address, name) {
+  if (v.state === "accepted") return pairedWith(v.peer);
+  // Older computers only pair with a PIN.
+  if (v.error && v.error.code === "approval_unsupported") return pairDialog(name, address);
+  const close = openModal([
+    h("h2", {}, t("gui-pair-failed-title")),
+    h("p", { title: (v.error && v.error.message) || "" }, errorText(v.error)),
+    h(
+      "div",
+      { class: "modal-actions spread" },
+      h("button", { class: "btn ghost", onclick: () => (close(), pairDialog(name, address)) }, t("gui-pair-with-pin")),
+      h("button", { class: "btn primary", onclick: () => close() }, t("gui-close")),
+    ),
+  ]);
+}
+
+// Pairing with a computer by its address (when it is not found on the network).
+function addressDialog() {
+  const addr = h("input", { type: "text", placeholder: t("gui-address-hint"), autocomplete: "off", required: true });
+  const form = h(
+    "form",
+    {
+      onsubmit: (e) => {
+        e.preventDefault();
+        const a = addr.value.trim();
+        close();
+        act(() => requestPairing(a, a));
+      },
+    },
+    h("h2", {}, t("gui-add-by-address")),
+    h("p", {}, t("gui-address-body")),
+    h("label", { class: "field" }, t("gui-address"), addr),
+    h(
+      "div",
+      { class: "modal-actions spread" },
+      h("button", { class: "btn ghost", type: "button", onclick: () => (close(), pairDialog(null, addr.value.trim())) }, t("gui-pair-with-pin")),
+      h("span", {}, h("button", { class: "btn", type: "button", onclick: () => close() }, t("gui-cancel")), " ", h("button", { class: "btn primary", type: "submit" }, t("gui-pair"))),
+    ),
+  );
+  const close = openModal(form);
+}
+
+// Pairing with the PIN another computer shows.
 function pairDialog(name, address) {
   const addr = h("input", { type: "text", value: address || "", placeholder: t("gui-address-hint"), autocomplete: "off" });
   const pin = h("input", {
@@ -521,14 +953,8 @@ function pairDialog(name, address) {
         try {
           const peer = await api("pair", { address: addr.value.trim(), pin: pin.value.replace(/\D/g, "") });
           close();
-          toast(t("gui-pair-done", { name: (peer && peer.name) || name || addr.value }));
-          if (peer && peer.fingerprint) {
-            // The network page is not redrawn by the periodic refresh, so it
-            // would keep offering "Pair"; show the new server's devices instead.
-            for (const d of lastDiscovery || []) if (d.fingerprint === peer.fingerprint) d.paired = true;
-            if (state.view === "network") state.remote = { fingerprint: peer.fingerprint, name: peer.name };
-          }
-          render();
+          if (peer) pairedWith(peer);
+          else refresh();
         } catch (err) {
           if (!(err instanceof ServiceDown)) errorEl.textContent = errorText(err);
           submit.disabled = false;
@@ -536,9 +962,9 @@ function pairDialog(name, address) {
         }
       },
     },
-    h("h2", {}, name ? t("gui-pair-title", { name }) : t("gui-add-by-address")),
-    h("p", {}, t("gui-pair-body", { name: name || t("gui-nav-network") })),
-    name ? null : h("label", { class: "field" }, t("gui-address"), addr),
+    h("h2", {}, name ? t("gui-pair-title", { name }) : t("gui-pair-with-pin")),
+    h("p", {}, t("gui-pair-body", { name: name || t("gui-other-computer") })),
+    address ? null : h("label", { class: "field" }, t("gui-address"), addr),
     h("label", { class: "field" }, t("gui-pin"), pin),
     errorEl,
     h(
@@ -549,202 +975,58 @@ function pairDialog(name, address) {
     ),
   );
   const close = openModal(form);
-  if (name) setTimeout(() => pin.focus(), 0);
+  if (address) setTimeout(() => pin.focus(), 0);
 }
 
-// Devices shared by one paired server.
-async function pageRemote() {
-  const { fingerprint, name } = state.remote;
-  const back = h("button", { class: "btn ghost", onclick: () => ((state.remote = null), render()) }, icon("back"), t("gui-back"));
-  const devices = await api("remote_devices", { server: fingerprint });
-  const rows = devices.map((d) => {
-    names.put(fingerprint, d.id, deviceName(d));
-    let end;
-    if (d.attached_here) {
-      end = [
-        !d.allowed
-          ? h("span", { class: "badge danger", title: t("gui-no-permission-hint") }, t("gui-no-permission"))
-          : d.present
-            ? h("span", { class: "badge ok" }, t("gui-connected-here"))
-            : h("span", { class: "badge busy warn" }, t("gui-state-waiting-device")),
+// Another computer asks to pair with this one.
+function pairRequestDialog(r) {
+  state.shownRequests.add(r.id);
+  let left = r.remaining_secs;
+  const info = h("div", { class: "meter-label" });
+  let timer;
+  const answer = (a) =>
+    act(async () => {
+      await api("answer_pair_request", { id: r.id, answer: a });
+      close();
+      if (a === "accept") toast(t("gui-pair-done", { name: r.name }));
+      refresh();
+    });
+  const close = openModal(
+    [
+      h("h2", {}, t("gui-incoming-title")),
+      h("p", {}, t("gui-incoming-body")),
+      h(
+        "div",
+        { class: "who" },
+        h("div", { class: "tile on" }, icon("computer")),
+        h("div", {}, h("strong", {}, r.name), h("div", { class: "mono muted" }, r.address)),
+      ),
+      h("div", { class: "pin" }, r.code),
+      info,
+      h(
+        "div",
+        { class: "modal-actions spread" },
+        h("button", { class: "btn ghost danger", onclick: () => answer("block") }, t("gui-block")),
         h(
-          "button",
-          { class: "btn", onclick: () => act(async () => (await api("detach", { server: fingerprint, device: d.id }), refresh())) },
-          t("gui-disconnect"),
+          "span",
+          {},
+          h("button", { class: "btn", onclick: () => answer("reject") }, t("gui-reject")),
+          " ",
+          h("button", { class: "btn primary", onclick: () => answer("accept") }, t("gui-accept")),
         ),
-      ];
-    } else if (!d.allowed) {
-      end = h("span", { class: "badge danger", title: t("gui-no-permission-hint") }, t("gui-no-permission"));
-    } else if (d.in_use) {
-      end = h("span", { class: "badge warn" }, t("gui-in-use-elsewhere"));
-    } else {
-      end = [
-        d.present ? null : h("span", { class: "badge warn" }, t("gui-not-plugged-in")),
-        h(
-          "button",
-          {
-            class: "btn primary",
-            title: d.present ? null : t("gui-connect-when-plugged-in"),
-            onclick: () =>
-              act(async () => {
-                await api("attach", { server: fingerprint, device: d.id });
-                toast(t("gui-state-connecting") + " " + deviceName(d));
-                setTimeout(refresh, 800);
-              }),
-          },
-          t("gui-connect"),
-        ),
-      ];
+      ),
+    ],
+    { onClose: () => clearInterval(timer) },
+  );
+  const tick = () => {
+    info.textContent = t("gui-incoming-check", { name: r.name, time: mmss(left) });
+    if (left-- <= 0) {
+      clearInterval(timer);
+      close();
     }
-    return h(
-      "div",
-      { class: "row" + (d.present ? "" : " absent") },
-      h("div", { class: "tile" + (d.attached_here ? " on" : "") }, icon("usb")),
-      h("div", { class: "row-body" }, h("div", { class: "row-title" }, deviceName(d)), deviceMeta(d)),
-      h("div", { class: "row-end" }, end),
-    );
-  });
-  return [back, pageHead(t("gui-devices-of", { name }), null), list(rows, t("gui-no-remote-devices"))];
-}
-
-// Remote devices attached to this computer.
-function attachBadge(a) {
-  switch (a.state) {
-    case "attached":
-      return h("span", { class: "badge ok" }, t("gui-state-attached"));
-    case "connecting":
-      return h("span", { class: "badge busy accent" }, t("gui-state-connecting"));
-    case "retrying":
-      return h("span", { class: "badge busy warn" }, t("gui-state-retrying", { seconds: a.seconds }));
-    case "waiting":
-      return a.error && a.error.code === "access_denied"
-        ? h("span", { class: "badge danger" }, t("gui-no-permission"))
-        : h("span", { class: "badge busy warn" }, t("gui-state-waiting-device"));
-    case "queued":
-      return h("span", { class: "badge busy warn" }, t("gui-state-queued", { position: a.position }));
-    case "stopped":
-      return h("span", { class: "badge" }, t("gui-state-stopped"));
-    default:
-      return h("span", { class: "badge danger" }, t("gui-state-failed"));
-  }
-}
-
-async function pageConnected() {
-  const items = await api("attachments");
-  state.attachmentsCount = items.filter((a) => a.state === "attached").length;
-  const rows = items.map((a) => {
-    const title = a.name || names.get(a.server, a.device) || t("gui-unnamed-device");
-    const again = () => act(async () => (await api("attach", { server: a.server, device: a.device }), refresh()));
-    // Technical detail stays available as a tooltip.
-    const detail =
-      a.state === "failed"
-        ? h("div", { class: "error-line", title: a.error.message }, errorText(a.error))
-        : a.state === "retrying" && a.error
-          ? h("div", { class: "row-meta", title: a.error.message }, errorText(a.error))
-          : null;
-    return h(
-      "div",
-      { class: "row" },
-      h("div", { class: "tile" + (a.state === "attached" ? " on" : "") }, icon("usb")),
-      h(
-        "div",
-        { class: "row-body" },
-        h("div", { class: "row-title" }, title),
-        h(
-          "div",
-          { class: "row-meta" },
-          h("span", {}, t("gui-on-computer", { name: a.server_name || shortFp(a.server) })),
-          a.busid ? h("span", { class: "mono" }, a.busid) : null,
-          a.vendor_id !== null && a.vendor_id !== undefined ? h("span", { class: "mono" }, `${hex4(a.vendor_id)}:${hex4(a.product_id)}`) : null,
-        ),
-        detail,
-      ),
-      h(
-        "div",
-        { class: "row-end" },
-        attachBadge(a),
-        a.state === "failed" || a.state === "stopped" ? h("button", { class: "btn", onclick: again }, t("gui-reconnect")) : null,
-        h(
-          "button",
-          { class: "btn", onclick: () => act(async () => (await api("detach", { server: a.server, device: a.device }), refresh())) },
-          t("gui-disconnect"),
-        ),
-      ),
-    );
-  });
-  return [pageHead(t("gui-connected-title"), t("gui-connected-subtitle")), list(rows, t("gui-connected-empty"))];
-}
-
-// Paired computers in both directions.
-async function pagePaired() {
-  const peers = await api("peers");
-  const section = (title, items, isClient) => [
-    h("h2", { class: "section-title" }, title),
-    list(
-      items.map((p) =>
-        h(
-          "div",
-          { class: "row" },
-          h("div", { class: "tile on" }, icon("computer")),
-          h(
-            "div",
-            { class: "row-body" },
-            h("div", { class: "row-title" }, p.name),
-            h(
-              "div",
-              { class: "row-meta" },
-              h("span", { class: "mono", title: t("gui-fingerprint") }, shortFp(p.fingerprint)),
-              p.last_addr ? h("span", { class: "mono" }, p.last_addr) : null,
-            ),
-          ),
-          h(
-            "div",
-            { class: "row-end" },
-            isClient
-              ? h("button", { class: "btn", onclick: () => act(() => clientDevicesDialog(p)) }, icon("shield"), t("gui-client-devices"))
-              : null,
-            h("button", { class: "btn danger", onclick: () => confirmForget(p) }, t("gui-remove")),
-          ),
-        ),
-      ),
-      t("gui-paired-empty"),
-    ),
-  ];
-  const r = roles();
-  return [
-    pageHead(
-      t("gui-paired-title"),
-      t("gui-paired-subtitle"),
-      r.server ? h("button", { class: "btn primary", onclick: () => act(showPin) }, icon("plus"), t("gui-pair-new")) : null,
-    ),
-    ...(r.client ? section(t("gui-paired-servers"), peers.servers) : []),
-    ...(r.server ? section(t("gui-paired-clients"), peers.clients, true) : []),
-  ];
-}
-
-function confirmForget(p) {
-  const close = openModal([
-    h("h2", {}, t("gui-remove")),
-    h("p", {}, t("gui-remove-confirm", { name: p.name })),
-    h(
-      "div",
-      { class: "modal-actions" },
-      h("button", { class: "btn", onclick: () => close() }, t("gui-cancel")),
-      h(
-        "button",
-        {
-          class: "btn primary",
-          onclick: () =>
-            act(async () => {
-              await api("forget", { fingerprint: p.fingerprint });
-              close();
-              refresh();
-            }),
-        },
-        t("gui-remove"),
-      ),
-    ),
-  ]);
+  };
+  tick();
+  timer = setInterval(tick, 1000);
 }
 
 // ---------------------------------------------------------------- access control
@@ -763,30 +1045,21 @@ function checkedValue(form, name) {
   return el ? el.value : null;
 }
 
-// Right after sharing: if no computer may use the device yet (restricted
-// policy, empty list), ask which ones may, as long as there is a choice.
-async function askWhoMayUse(id) {
-  const shared = (await api("local_devices")).find((x) => x.id === id);
-  if (!shared || !shared.shared || shared.open_to_all) return;
-  if (shared.access && shared.access.allowed && shared.access.allowed.length) return;
-  if (!(await api("peers")).clients.length) return;
-  await deviceDialog(id);
-}
-
 // Details of one shared device: who uses it and who waits (with
 // "disconnect"), automatic handover, and who may use it. `id` is looked up
 // again so the dialog shows the current state.
 async function deviceDialog(id) {
-  const [devices, peers, status] = [await api("local_devices"), await api("peers"), await api("status")];
+  const [devices, peers] = [await api("local_devices"), await api("peers")];
   const d = devices.find((x) => x.id === id);
   if (!d || !d.shared) return;
-  const access = d.access || { mode: "default", allowed: [] };
+  const access = d.access || { mode: "open", allowed: [] };
+  // Devices shared before 1.0 without a choice of their own are open.
+  const mode = access.mode === "selected" ? "selected" : "open";
   const allowed = new Set(access.allowed || []);
   const queuePos = new Map((d.queue || []).map((q, i) => [q.fingerprint, i + 1]));
 
   // --- permissions column
-  const defaultText = status.policy === "open" ? t("gui-access-default-open") : t("gui-access-default-restricted");
-  const boxes = peers.clients.map((p) => {
+  const boxes = pairedComputers(peers).map((p) => {
     let mark = null;
     if (d.used_by_fingerprint === p.fingerprint) mark = h("span", { class: "badge accent" }, t("gui-badge-using"));
     else if (queuePos.has(p.fingerprint))
@@ -813,9 +1086,8 @@ async function deviceDialog(id) {
     h(
       "div",
       { class: "choices" },
-      choice("mode", "default", access.mode === "default", t("gui-access-mode-default"), defaultText),
-      choice("mode", "open", access.mode === "open", t("gui-access-mode-open"), t("gui-access-mode-open-body")),
-      choice("mode", "selected", access.mode === "selected", t("gui-access-mode-selected"), t("gui-access-mode-selected-body")),
+      choice("mode", "open", mode === "open", t("gui-access-mode-open"), t("gui-access-mode-open-body")),
+      choice("mode", "selected", mode === "selected", t("gui-access-mode-selected"), t("gui-access-mode-selected-body")),
     ),
     listBox,
     h("p", { class: "note muted" }, t("gui-access-revoke-note")),
@@ -916,97 +1188,10 @@ async function deviceDialog(id) {
     ),
   );
   const update = () => {
-    const mode = checkedValue(form, "mode");
-    listBox.hidden = mode === "open" || (mode === "default" && status.policy === "open");
+    listBox.hidden = checkedValue(form, "mode") !== "selected";
   };
   update();
   const close = openModal(form, { wide: true });
-}
-
-// Which shared devices one computer may use (also shown right after pairing
-// when access is restricted).
-async function clientDevicesDialog(peer, { afterPairing = false } = {}) {
-  const devices = (await api("local_devices")).filter((d) => d.shared);
-  const rows = devices.map((d) => {
-    const mine = !!(d.access && (d.access.allowed || []).includes(peer.fingerprint));
-    return h(
-      "label",
-      { class: "check" },
-      h("input", {
-        type: "checkbox",
-        value: d.id,
-        checked: d.open_to_all || mine,
-        disabled: d.open_to_all,
-        "data-mine": mine ? "1" : null,
-      }),
-      h("span", {}, deviceName(d)),
-      d.open_to_all ? h("span", { class: "muted" }, t("gui-access-everyone")) : null,
-    );
-  });
-  const errorEl = h("div", { class: "form-error", role: "alert" });
-  const form = h(
-    "form",
-    {
-      onsubmit: async (e) => {
-        e.preventDefault();
-        errorEl.textContent = "";
-        // Devices open to everyone keep whatever they had for this computer.
-        const chosen = [...form.querySelectorAll("input[type=checkbox]")]
-          .filter((i) => (i.disabled ? i.dataset.mine === "1" : i.checked))
-          .map((i) => i.value);
-        try {
-          await api("set_client_access", { fingerprint: peer.fingerprint, devices: chosen });
-          close();
-          refresh();
-        } catch (err) {
-          if (!(err instanceof ServiceDown)) errorEl.textContent = errorText(err);
-        }
-      },
-    },
-    h("h2", {}, t("gui-client-devices-title", { name: peer.name })),
-    h("p", {}, afterPairing ? t("gui-client-devices-after-pairing") : t("gui-client-devices-body")),
-    h("div", { class: "checks" }, rows.length ? rows : h("div", { class: "muted" }, t("gui-no-shared-devices"))),
-    errorEl,
-    h(
-      "div",
-      { class: "modal-actions" },
-      h("button", { class: "btn", type: "button", onclick: () => close() }, afterPairing ? t("gui-skip") : t("gui-cancel")),
-      h("button", { class: "btn primary", type: "submit" }, t("gui-save")),
-    ),
-  );
-  const close = openModal(form);
-}
-
-function policyChoices(current) {
-  return h(
-    "div",
-    { class: "choices" },
-    choice("policy", "open", current === "open", t("gui-policy-open"), t("gui-policy-open-body")),
-    choice("policy", "restricted", current === "restricted", t("gui-policy-restricted"), t("gui-policy-restricted-body")),
-  );
-}
-
-// First-run question: the default access policy.
-function policyDialog() {
-  const form = h(
-    "form",
-    {
-      onsubmit: (e) => {
-        e.preventDefault();
-        act(async () => {
-          await api("set_policy", { policy: checkedValue(form, "policy") });
-          close();
-          refresh();
-        });
-      },
-    },
-    h("h2", {}, t("gui-policy-first-title")),
-    h("p", {}, t("gui-policy-first-body")),
-    policyChoices("open"),
-    h("p", { class: "note" }, t("gui-policy-later")),
-    h("div", { class: "modal-actions" }, h("button", { class: "btn primary", type: "submit" }, t("gui-save"))),
-  );
-  const close = openModal(form);
 }
 
 // ---------------------------------------------------------------- history
@@ -1133,25 +1318,6 @@ async function pageHistory() {
 
 async function pageSettings() {
   const [status, usage] = [await api("status"), await api("usage", { limit: 0 })];
-  const policyForm = h(
-    "form",
-    {
-      class: "card",
-      onsubmit: (e) => {
-        e.preventDefault();
-        act(async () => {
-          await api("set_policy", { policy: checkedValue(policyForm, "policy") });
-          toast(t("gui-saved"));
-          state.status = await api("status");
-        });
-      },
-    },
-    h("h2", {}, t("gui-policy-title")),
-    h("p", {}, t("gui-policy-body")),
-    policyChoices(status.policy),
-    h("p", { class: "note" }, t("gui-access-revoke-note")),
-    h("div", { class: "modal-actions" }, h("button", { class: "btn primary", type: "submit" }, t("gui-save"))),
-  );
   const days = h("input", { type: "number", min: "1", max: "3650", value: String(usage.retention_days), required: true });
   const retentionForm = h(
     "form",
@@ -1173,7 +1339,95 @@ async function pageSettings() {
   const r = status.roles || { server: true, client: true };
   const web = await webCard();
   const startup = await startupCard();
-  return [pageHead(t("gui-settings-title"), null), rolesForm(r), web, startup, r.server ? policyForm : null, retentionForm];
+  const updates = await updateCard();
+  return [pageHead(t("gui-settings-title"), null), updates, rolesForm(r), web, startup, retentionForm];
+}
+
+// ---------------------------------------------------------------- updates
+
+/** Opens a page of the project in the browser. */
+async function openUrl(url) {
+  if (window.USBNEXUS_WEB) window.open(url, "_blank", "noopener");
+  else await invoke("open_url", { url });
+}
+
+/** A yes/no question; resolves to the answer. */
+function confirmDialog(title, body, yes) {
+  return new Promise((resolve) => {
+    let answered = false;
+    const close = openModal(
+      [
+        h("h2", {}, title),
+        h("p", {}, body),
+        h(
+          "div",
+          { class: "modal-actions" },
+          h("button", { class: "btn", onclick: () => close() }, t("gui-cancel")),
+          h("button", { class: "btn primary", onclick: () => ((answered = true), close()) }, yes),
+        ),
+      ],
+      { onClose: () => resolve(answered) },
+    );
+  });
+}
+
+async function installUpdate() {
+  if (!(await confirmDialog(t("gui-update-install"), t("gui-update-confirm"), t("gui-update-install")))) return;
+  await api("install_update");
+  toast(t("gui-update-installing"));
+  render();
+}
+
+async function openReleaseNotes() {
+  const v = await api("update_status");
+  if (v.latest) await openUrl(v.latest.notes_url);
+}
+
+// New versions: current and newest version, checking, installing.
+async function updateCard() {
+  const v = await api("update_status");
+  const setting = (key, checked, label) => {
+    const box = h("input", { type: "checkbox", checked });
+    box.addEventListener("change", () =>
+      act(async () => {
+        await api("set_update_settings", { [key]: box.checked });
+        toast(t("gui-saved"));
+      }),
+    );
+    return h("label", { class: "check" }, box, h("span", {}, label));
+  };
+  const check = h("button", { class: "btn" }, icon("refresh"), t("gui-update-check"));
+  check.onclick = () =>
+    act(async () => {
+      check.disabled = true;
+      await api("check_updates");
+      state.status = await api("status");
+      await render();
+    });
+  const latest = v.latest
+    ? h(
+        "div",
+        { class: "update-line" },
+        h("strong", {}, t("gui-update-available", { version: v.latest.version })),
+        v.installable && !v.installing
+          ? h("button", { class: "btn primary", onclick: () => act(installUpdate) }, icon("download"), t("gui-update-install"))
+          : null,
+        h("button", { class: "btn", onclick: () => act(openReleaseNotes) }, t("gui-update-notes")),
+      )
+    : h("p", {}, t("gui-update-latest-none"));
+  return h(
+    "div",
+    { class: "card" },
+    h("h2", {}, t("gui-update-title")),
+    h("p", {}, t("gui-update-current", { version: v.current })),
+    latest,
+    v.installing ? h("p", { class: "note" }, t("gui-update-installing")) : null,
+    v.latest && !v.installable ? h("p", { class: "note muted" }, t("gui-update-manual")) : null,
+    v.error ? h("p", { class: "form-error", title: v.error }, t("gui-update-error")) : null,
+    v.checked_at ? h("p", { class: "note muted" }, t("gui-update-checked", { time: formatTime(v.checked_at) })) : null,
+    h("div", { class: "checks" }, setting("auto_check", v.auto_check, t("gui-update-auto")), setting("prereleases", v.prereleases, t("gui-update-prereleases"))),
+    h("div", { class: "modal-actions" }, check),
+  );
 }
 
 // Desktop app only: start when the user signs in (the window closes into
@@ -1220,7 +1474,12 @@ async function webCard() {
       ? h("p", {}, t("gui-web-open-at"), " ", ...w.urls.flatMap((u, i) => [i ? ", " : null, h("code", {}, u)]))
       : null,
     w.enabled && w.fingerprint
-      ? h("p", { class: "note muted" }, t(w.trusted_locally ? "gui-web-trusted" : "gui-web-fingerprint", { fp: w.fingerprint }))
+      ? h(
+          "details",
+          { class: "details" },
+          h("summary", {}, t("gui-details")),
+          h("p", { class: "note muted" }, t(w.trusted_locally ? "gui-web-trusted" : "gui-web-fingerprint", { fp: w.fingerprint })),
+        )
       : null,
     w.enabled && w.error ? h("p", { class: "form-error" }, w.error) : null,
   );
@@ -1426,8 +1685,6 @@ function setupBanner(issue) {
 const PAGES = {
   this: pageThis,
   network: pageNetwork,
-  connected: pageConnected,
-  paired: pagePaired,
   history: pageHistory,
   settings: pageSettings,
 };
@@ -1449,12 +1706,29 @@ async function render() {
     if (seq !== renderSeq) return; // a newer render started meanwhile
     const reboot = state.status && state.status.reboot_required ? h("div", { class: "banner" }, t("gui-reboot-required")) : null;
     const issues = ((state.status && state.status.setup_issues) || []).map(setupBanner);
-    main.replaceChildren(h("div", { class: "page" }, reboot, issues, content));
+    main.replaceChildren(h("div", { class: "page" + (state.view === "network" ? " wide" : "") }, updateBanner(), reboot, issues, content));
   } catch (err) {
     if (err instanceof ServiceDown || seq !== renderSeq) return;
     main.replaceChildren(h("div", { class: "page" }, h("div", { class: "list" }, h("div", { class: "empty" }, errorText(err)))));
   }
   renderSidebar();
+}
+
+// A newer version was found.
+function updateBanner() {
+  const version = state.status && state.status.update_available;
+  if (!version || state.view === "settings") return null;
+  return h(
+    "div",
+    { class: "banner info" },
+    h("span", {}, t("gui-update-banner", { version })),
+    h(
+      "span",
+      { class: "actions" },
+      h("button", { class: "btn small primary", onclick: () => act(installUpdate) }, t("gui-update-install")),
+      h("button", { class: "btn small", onclick: () => act(openReleaseNotes) }, t("gui-update-notes")),
+    ),
+  );
 }
 
 /** Refreshes status and the current page without losing modal state. */
@@ -1466,13 +1740,11 @@ async function refresh() {
   } catch {
     /* handled by api() */
   }
-  // First run: ask who may use shared devices (once per window).
-  if (state.status && roles().server && !state.status.policy_chosen && !state.policyAsked && document.getElementById("modal").hidden) {
-    state.policyAsked = true;
-    policyDialog();
-  }
-  // Network discovery is refreshed on demand only; forms are not redrawn.
-  if (((state.view === "network" && !state.remote) || state.view === "settings") && !state.serviceDown) {
+  // Another computer asks to pair: answer it whatever page is open.
+  const waiting = ((state.status && state.status.pair_requests) || []).find((r) => !state.shownRequests.has(r.id));
+  if (waiting && document.getElementById("modal").hidden) pairRequestDialog(waiting);
+  // Forms are not redrawn.
+  if (state.view === "settings" && !state.serviceDown) {
     renderSidebar();
     return;
   }

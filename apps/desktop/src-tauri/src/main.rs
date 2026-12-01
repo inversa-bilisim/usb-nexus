@@ -160,6 +160,37 @@ fn autostart_set(app: AppHandle, enabled: bool) -> Result<(), ApiError> {
     if enabled { launch.enable() } else { launch.disable() }.map_err(|e| ApiError::new("other", e.to_string()))
 }
 
+/// Opens a page of the project (release notes) in the default browser;
+/// other addresses are refused.
+#[tauri::command]
+fn open_url(url: String) -> Result<(), ApiError> {
+    let ours = format!("https://github.com/{}/", usbnexus_core::update::REPOSITORY);
+    if !url.starts_with(&ours) || url.contains(['\\', '"', ' ']) {
+        return Err(ApiError::new("invalid", "not a USB Nexus page"));
+    }
+    tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| ApiError::new("other", e.to_string()))
+}
+
+/// Brings the window forward when another computer asks to pair, so the
+/// request is seen even while the app sits in the notification area.
+fn watch_pair_requests(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut seen = std::collections::HashSet::new();
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            let Ok(status) = tauri::async_runtime::block_on(forward(&Request::Status)) else { continue };
+            let ids: Vec<u64> = status["pair_requests"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|r| r["id"].as_u64()).collect())
+                .unwrap_or_default();
+            if ids.iter().any(|id| !seen.contains(id)) {
+                show_window(&app);
+            }
+            seen = ids.into_iter().collect();
+        }
+    });
+}
+
 /// Writes `contents` to a file the user picks in a save dialog (the webview
 /// cannot download files). `false` when the dialog was cancelled.
 #[tauri::command]
@@ -193,7 +224,8 @@ fn main() {
             set_language,
             autostart_get,
             autostart_set,
-            save_file
+            save_file,
+            open_url
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -224,6 +256,7 @@ fn main() {
                 }
             };
             app.manage(HasTray(has_tray));
+            watch_pair_requests(handle.clone());
             if !(start_hidden && has_tray) {
                 show_window(&handle);
             }

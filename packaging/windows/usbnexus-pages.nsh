@@ -110,7 +110,7 @@ Function usbnexus_RolesPage
   Pop $0
   ${NSD_CreateText} 0 11u 180u 12u "$UN_Name"
   Pop $UN_NameBox
-  ${NSD_LimitText} $UN_NameBox 40
+  SendMessage $UN_NameBox ${EM_LIMITTEXT} 40 0
   ${NSD_OnChange} $UN_NameBox usbnexus_RolesClicked
 
   ${NSD_CreateCheckbox} 0 34u 100% 12u "$(setup_role_server)"

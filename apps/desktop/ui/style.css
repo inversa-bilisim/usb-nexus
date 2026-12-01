@@ -951,6 +951,56 @@ select {
   margin-top: 10px;
 }
 
+/* Settings and, beside them, the addresses of the web interface. */
+.web-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px 24px;
+  align-items: start;
+}
+
+.web-urls {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.web-urls[hidden] {
+  display: none;
+}
+
+.web-urls-title {
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+.web-urls a {
+  padding: 3px 6px;
+  border-radius: 6px;
+  color: var(--accent-text);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.web-urls a:hover,
+.web-urls a:focus-visible {
+  background: var(--accent-soft);
+  text-decoration: underline;
+}
+
+@media (max-width: 760px) {
+  .web-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* This computer */
 
 .me-card {

@@ -4,6 +4,30 @@ The section for a version tag becomes the text of its GitHub release
 (`release.yml` copies it into the draft). Keep the English part first and
 the Turkish part after the `---` line of each version.
 
+## 1.1.3
+
+Upgrading keeps shared devices, paired computers and settings.
+
+- **Computers on the network:** a device added to this computer shows its
+  real state in the computer's panel ("Waiting for the device", "Paused",
+  "Connecting", ...), like on *This computer*. Until now it said
+  "Connected" even when the device was not plugged in on the other
+  computer.
+- **Settings → Web interface:** the addresses are listed beside the
+  settings, one per line, and open in the browser when clicked.
+
+---
+
+Güncellemede paylaşılan cihazlar, eşleştirilmiş bilgisayarlar ve ayarlar
+korunur.
+
+- **Ağdaki bilgisayarlar:** bu bilgisayara eklenmiş bir cihaz, bilgisayarın
+  panelinde de *Bu bilgisayar* sayfasındaki gerçek durumunu gösterir
+  ("Cihaz bekleniyor", "Durduruldu", "Bağlanıyor" vb.). Şimdiye kadar
+  cihaz diğer bilgisayara takılı değilken bile "Bağlı" yazıyordu.
+- **Ayarlar → Web arayüzü:** adresler ayarların yanında alt alta
+  listelenir; tıklanınca tarayıcıda açılır.
+
 ## 1.1.2
 
 Upgrading keeps shared devices, paired computers and settings.

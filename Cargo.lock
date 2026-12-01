@@ -4924,7 +4924,7 @@ dependencies = [
 
 [[package]]
 name = "usbnexus-cli"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "anyhow",
  "clap",
@@ -4945,7 +4945,7 @@ dependencies = [
 
 [[package]]
 name = "usbnexus-core"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "anyhow",
  "argon2",
@@ -4980,7 +4980,7 @@ dependencies = [
 
 [[package]]
 name = "usbnexus-desktop"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -4996,7 +4996,7 @@ dependencies = [
 
 [[package]]
 name = "usbnexus-i18n"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",
@@ -5006,7 +5006,7 @@ dependencies = [
 
 [[package]]
 name = "usbnexus-proto"
-version = "1.1.2"
+version = "1.1.3"
 dependencies = [
  "bytes",
  "serde",

@@ -160,12 +160,21 @@ fn autostart_set(app: AppHandle, enabled: bool) -> Result<(), ApiError> {
     if enabled { launch.enable() } else { launch.disable() }.map_err(|e| ApiError::new("other", e.to_string()))
 }
 
-/// Opens a page of the project (release notes) in the default browser;
-/// other addresses are refused.
+/// Opens a page of the project (release notes) or an address of this
+/// computer's web interface (as the service reports them) in the default
+/// browser; other addresses are refused.
 #[tauri::command]
-fn open_url(url: String) -> Result<(), ApiError> {
+async fn open_url(url: String) -> Result<(), ApiError> {
     let ours = format!("https://github.com/{}/", usbnexus_core::update::REPOSITORY);
-    if !url.starts_with(&ours) || url.contains(['\\', '"', ' ']) {
+    let allowed = if url.contains(['\\', '"', ' ']) {
+        false
+    } else if url.starts_with(&ours) {
+        true
+    } else {
+        let web = forward(&Request::WebStatus).await?;
+        web["urls"].as_array().is_some_and(|urls| urls.iter().any(|u| u.as_str() == Some(url.as_str())))
+    };
+    if !allowed {
         return Err(ApiError::new("invalid", "not a USB Nexus page"));
     }
     tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| ApiError::new("other", e.to_string()))

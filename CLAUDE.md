@@ -399,6 +399,10 @@ node --check apps/desktop/ui/app.js apps/desktop/ui/web.js
   version with `EM_LIMITTEXT`. Tags are not moved once pushed.
 - 1.1.2 (2026-12-01): Windows in-app update fixed (1.0.0 → 1.1.1 left the
   service stopped; see "Updates from GitHub").
+- 1.1.3 (2026-12-01): peer panel shows the attachment's real state (it said
+  "Connected" while waiting for an unplugged device); web interface
+  addresses beside the settings, clickable (`open_url` also allows the
+  URLs from `web_status`).
 
 ## Pending end-to-end tests (to run with real hardware)
 

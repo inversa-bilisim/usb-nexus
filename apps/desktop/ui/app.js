@@ -20,6 +20,7 @@ const state = {
   view: "this",
   selected: null, // fingerprint of the computer shown on the network page
   status: null,
+  attachments: [], // this computer's attachments, from the last refresh
   attachmentsCount: 0,
   serviceDown: false,
   pollTimer: null,
@@ -581,6 +582,7 @@ function attachBadge(a) {
 
 async function attachedSection() {
   const items = await api("attachments");
+  state.attachments = items;
   state.attachmentsCount = items.filter((a) => a.state === "attached").length;
   const rows = items.map((a) => {
     const title = a.name || names.get(a.server, a.device) || t("gui-unnamed-device");
@@ -826,6 +828,14 @@ async function pageNetwork() {
   ];
 }
 
+// State of a device of computer `fp` added to this one: the same badge as on
+// "This computer" ("Waiting for the device", "Paused", ...), as "added"
+// does not mean connected.
+function hereBadge(fp, d) {
+  const a = (state.attachments || []).find((a) => a.server === fp && (a.device === d.id || (d.busid && a.device === d.busid)));
+  return a ? attachBadge(a) : h("span", { class: "badge ok" }, t("gui-added-here"));
+}
+
 // One paired computer: the devices it lets this computer use, and its details.
 function computerPanel(p) {
   const c = loadRemote(p.fingerprint);
@@ -879,7 +889,7 @@ function computerPanel(p) {
           h(
             "div",
             { class: "row-body" },
-            h("div", { class: "row-title" }, deviceName(d), d.attached_here ? h("span", { class: "badge ok" }, t("gui-added-here")) : null),
+            h("div", { class: "row-title" }, deviceName(d), d.attached_here ? hereBadge(p.fingerprint, d) : null),
             deviceMeta(d),
           ),
           h("div", { class: "row-end" }, end),
@@ -1514,6 +1524,14 @@ async function openUrl(url) {
   else await invoke("open_url", { url });
 }
 
+/** Opens an address of the web interface: the browser follows the link
+ *  itself in the web interface, the app hands it to the default browser. */
+function openWebUrl(event, url) {
+  if (window.USBNEXUS_WEB) return;
+  event.preventDefault();
+  act(() => invoke("open_url", { url }));
+}
+
 /** A yes/no question; resolves to the answer. */
 function confirmDialog(title, body, yes) {
   return new Promise((resolve) => {
@@ -1633,9 +1651,6 @@ async function webCard() {
   const info = h(
     "div",
     {},
-    w.enabled && w.urls.length
-      ? h("p", {}, t("gui-web-open-at"), " ", ...w.urls.flatMap((u, i) => [i ? ", " : null, h("code", {}, u)]))
-      : null,
     w.enabled && w.fingerprint
       ? h(
           "details",
@@ -1662,8 +1677,21 @@ async function webCard() {
     h("label", { class: "field" }, t("gui-web-repeat-password"), pw2),
     h("p", { class: "note muted" }, w.password_set ? t("gui-web-password-keep") : t("gui-web-password-required")),
   );
+  // Addresses of the running web interface, beside the settings.
+  const addresses =
+    w.enabled && w.urls.length
+      ? h(
+          "div",
+          { class: "web-urls" },
+          h("div", { class: "web-urls-title" }, t("gui-web-open-at")),
+          ...w.urls.map((url) =>
+            h("a", { href: url, target: "_blank", rel: "noopener", onclick: (e) => openWebUrl(e, url) }, url),
+          ),
+        )
+      : null;
   const updateFields = () => {
     fields.hidden = !enabled.checked;
+    if (addresses) addresses.hidden = !enabled.checked;
   };
   enabled.addEventListener("change", updateFields);
   updateFields();
@@ -1709,8 +1737,12 @@ async function webCard() {
     },
     h("h2", {}, t("gui-web-title")),
     h("p", {}, t("gui-web-body")),
-    h("div", { class: "checks" }, h("label", { class: "check" }, enabled, h("span", {}, t("gui-web-enabled")))),
-    fields,
+    h(
+      "div",
+      { class: "web-layout" },
+      h("div", {}, h("div", { class: "checks" }, h("label", { class: "check" }, enabled, h("span", {}, t("gui-web-enabled")))), fields),
+      addresses,
+    ),
     info,
     errorEl,
     h("div", { class: "modal-actions" }, h("button", { class: "btn primary", type: "submit" }, t("gui-save"))),
@@ -1899,6 +1931,7 @@ async function refresh() {
   try {
     state.status = await api("status");
     const items = await api("attachments");
+    state.attachments = items;
     state.attachmentsCount = items.filter((a) => a.state === "attached").length;
   } catch {
     /* handled by api() */

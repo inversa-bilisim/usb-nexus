@@ -448,9 +448,9 @@ gui-blocked-section = Blocked computers
 gui-unblock = Unblock
 gui-pick-computer = Choose a paired computer to see the devices it shares.
 gui-pin-of-this = This computer's PIN
-gui-panel-no-client = This computer is not set up to use other computers' devices (see Settings).
+gui-panel-no-client = The client role is turned off on this computer.
 gui-add = Add
-gui-added-here = Added to this computer
+gui-added-here = Connected
 gui-only-allowed-note = Only devices you are allowed to use are listed.
 gui-loading = Loading…
 gui-paired-on = Paired on { $date }
@@ -501,3 +501,22 @@ arg-blocks = Address blocks to scan, e.g. 192.168.12.0/24 (replace the list).
 arg-clear = Scan only the local network again.
 networks-none = Only the local network is searched.
 networks-header = Other networks searched:
+
+## Computer names
+
+gui-rename = Rename
+gui-rename-title = Name of this computer
+gui-rename-body = Other computers see this computer under this name.
+gui-computer-name = Name
+gui-name-taken = Another computer on the network is already called { $name }. You can still use the name, but the two may be confused.
+gui-rename-hostname = System name: { $hostname }. It is shown next to the address.
+gui-detach = Detach
+err-invalid-name = Enter a name of 1 to 40 characters.
+cmd-name-about = Show or change the name other computers see.
+arg-new-name = New name (at most 40 characters).
+arg-name-file = File containing the name of this computer.
+name-current = Name: { $name }
+name-hostname = System name: { $hostname }
+name-changed = This computer is now called { $name }.
+col-hostname = SYSTEM NAME
+setup-name = Name of this computer (other computers see it under this name):

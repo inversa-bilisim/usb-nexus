@@ -11,7 +11,12 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Peer {
+    /// The name the peer gave itself, as last heard from it.
     pub name: String,
+    /// The peer's operating system computer name (1.0 and older do not
+    /// send it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hostname: Option<String>,
     pub fingerprint: String,
     /// Last address the peer was reached at (clients remember servers).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -145,6 +150,20 @@ impl TrustStore {
         self.save(&mut st)
     }
 
+    /// Records the names a peer reported when it connected; keeps the old
+    /// host name when it sent none (older versions).
+    pub fn set_names(&self, fingerprint: &str, name: &str, hostname: Option<&str>) -> Result<()> {
+        let mut st = self.locked();
+        let Some(p) = st.file.peers.iter_mut().find(|p| p.fingerprint == fingerprint) else { return Ok(()) };
+        let hostname = hostname.map(str::to_string).or_else(|| p.hostname.clone());
+        if name.is_empty() || (p.name == name && p.hostname == hostname) {
+            return Ok(());
+        }
+        p.name = name.to_string();
+        p.hostname = hostname;
+        self.save(&mut st)
+    }
+
     /// Removes a peer; returns whether one was removed.
     pub fn remove(&self, fingerprint: &str) -> Result<bool> {
         let mut st = self.locked();
@@ -167,7 +186,7 @@ mod tests {
     use super::*;
 
     fn peer(name: &str, fp: &str) -> Peer {
-        Peer { name: name.into(), fingerprint: fp.into(), last_addr: None, paired_at: 0 }
+        Peer { name: name.into(), hostname: None, fingerprint: fp.into(), last_addr: None, paired_at: 0 }
     }
 
     #[test]
@@ -186,6 +205,20 @@ mod tests {
         assert!(t2.find("abcd").is_none(), "ambiguous prefix");
         assert!(t2.remove("abcd9999").unwrap());
         assert_eq!(TrustStore::load(&path).unwrap().peers().len(), 1);
+    }
+
+    #[test]
+    fn names_follow_the_peer() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("trust.json");
+        let t = TrustStore::load(&path).unwrap();
+        t.add(peer("DESKTOP-7K3M", "abcdef01")).unwrap();
+        t.set_names("abcdef01", "Muhasebe", Some("DESKTOP-7K3M")).unwrap();
+        t.set_names("abcdef01", "Muhasebe 2", None).unwrap();
+        t.set_names("unknown", "x", None).unwrap();
+        let p = TrustStore::load(&path).unwrap().get("abcdef01").unwrap();
+        assert_eq!((p.name.as_str(), p.hostname.as_deref()), ("Muhasebe 2", Some("DESKTOP-7K3M")));
+        assert_eq!(t.peers().len(), 1);
     }
 
     #[test]

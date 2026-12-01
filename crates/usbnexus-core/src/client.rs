@@ -19,6 +19,7 @@ use crate::backoff::Backoff;
 use crate::control::{ClientMsg, ErrorCode, ExportedDevice, RemoteError, ServerMsg};
 use crate::frame::{read_frame, write_frame};
 use crate::identity::Identity;
+use crate::name::LocalName;
 use crate::pairing::{approval_code, approval_commitment, approval_nonce, Pake, Role, APPROVAL_TIMEOUT};
 use crate::relay::{relay, RelayEnd};
 use crate::trust::{now_unix, Peer, TrustStore};
@@ -29,7 +30,8 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone)]
 pub struct ClientConfig {
-    pub name: String,
+    /// This computer's chosen name (see [`crate::name`]).
+    pub name: LocalName,
     pub identity: Identity,
     /// Servers this computer may use.
     pub trust: TrustStore,
@@ -89,6 +91,7 @@ struct Handshake {
     addr: String,
     server_fp: String,
     server_name: String,
+    server_host: Option<String>,
     /// TLS exporter value of this session.
     binding: [u8; 32],
     client_trusted: bool,
@@ -111,32 +114,48 @@ async fn handshake(cfg: &ClientConfig, addr: &str) -> Result<Handshake> {
         (tls::peer_fingerprint(conn)?, tls::session_binding_client(conn)?)
     };
 
-    write_frame(&mut stream, &ClientMsg::Hello { version: CONTROL_VERSION, name: cfg.name.clone() }).await?;
-    let (server_name, client_trusted, approval) = expect(&mut stream, |m| match m {
-        ServerMsg::Welcome { version, name, client_trusted, approval, .. } if version == CONTROL_VERSION => {
-            Some((name, client_trusted, approval))
+    let hello = ClientMsg::Hello { version: CONTROL_VERSION, name: cfg.name.get(), hostname: crate::name::hostname() };
+    write_frame(&mut stream, &hello).await?;
+    let (server_name, server_host, client_trusted, approval) = expect(&mut stream, |m| match m {
+        ServerMsg::Welcome { version, name, hostname, client_trusted, approval, .. } if version == CONTROL_VERSION => {
+            Some((name, hostname, client_trusted, approval))
         }
         _ => None,
     })
     .await?;
-    let server_name: String = server_name.chars().filter(|c| !c.is_control()).take(64).collect();
-    Ok(Handshake { stream, addr, server_fp, server_name, binding, client_trusted, approval })
+    let server_name = crate::name::from_peer(&server_name);
+    let server_host = crate::name::host_from_peer(&server_host);
+    // A paired server is shown with the name it gives itself now.
+    for store in [&cfg.trust, &cfg.clients] {
+        if let Err(e) = store.set_names(&server_fp, &server_name, server_host.as_deref()) {
+            warn!("could not save the name of {server_name}: {e:#}");
+        }
+    }
+    Ok(Handshake { stream, addr, server_fp, server_name, server_host, binding, client_trusted, approval })
 }
 
-/// Who answers at `addr`: (name, certificate fingerprint). Nothing is
-/// paired or changed on either side; used to scan networks mDNS does not
-/// reach.
-pub async fn identify(cfg: &ClientConfig, addr: &str) -> Result<(String, String)> {
+/// Who answers at a probed address.
+#[derive(Debug, Clone)]
+pub struct Identified {
+    pub name: String,
+    pub hostname: Option<String>,
+    pub fingerprint: String,
+}
+
+/// Who answers at `addr`. Nothing is paired on either side (a paired
+/// server's name is updated); used to scan networks mDNS does not reach.
+pub async fn identify(cfg: &ClientConfig, addr: &str) -> Result<Identified> {
     let h = handshake(cfg, addr).await?;
-    Ok((h.server_name, h.server_fp))
+    Ok(Identified { name: h.server_name, hostname: h.server_host, fingerprint: h.server_fp })
 }
 
 /// Records a freshly paired server, both ways: this computer may use its
 /// devices, and it may use this computer's devices.
-fn trust_server(cfg: &ClientConfig, name: &str, fingerprint: &str, addr: &str) -> Result<()> {
+fn trust_server(cfg: &ClientConfig, name: &str, hostname: Option<&str>, fingerprint: &str, addr: &str) -> Result<()> {
     let paired_at = now_unix();
     cfg.trust.add(Peer {
         name: name.to_string(),
+        hostname: hostname.map(str::to_string),
         fingerprint: fingerprint.to_string(),
         last_addr: Some(addr.to_string()),
         paired_at,
@@ -144,6 +163,7 @@ fn trust_server(cfg: &ClientConfig, name: &str, fingerprint: &str, addr: &str) -
     if !cfg.clients.is_trusted(fingerprint) {
         cfg.clients.add(Peer {
             name: name.to_string(),
+            hostname: hostname.map(str::to_string),
             fingerprint: fingerprint.to_string(),
             last_addr: None,
             paired_at,
@@ -156,7 +176,7 @@ fn trust_server(cfg: &ClientConfig, name: &str, fingerprint: &str, addr: &str) -
 /// Connects to `addr` and authenticates. When the server is not yet paired
 /// (in either direction) `pin` is required and pairing is performed.
 pub async fn connect(cfg: &ClientConfig, addr: &str, pin: Option<&str>) -> Result<Session> {
-    let Handshake { mut stream, addr, server_fp, server_name, binding, client_trusted, .. } =
+    let Handshake { mut stream, addr, server_fp, server_name, server_host, binding, client_trusted, .. } =
         handshake(cfg, addr).await?;
     let server_trusted = cfg.trust.is_trusted(&server_fp);
     if !(server_trusted && client_trusted) {
@@ -180,7 +200,7 @@ pub async fn connect(cfg: &ClientConfig, addr: &str, pin: Option<&str>) -> Resul
         if !confirm.verify_peer(&mac) {
             return Err(remote(ErrorCode::PairingFailed, "server confirmation invalid".into()));
         }
-        trust_server(cfg, &server_name, &server_fp, &addr)?;
+        trust_server(cfg, &server_name, server_host.as_deref(), &server_fp, &addr)?;
     } else {
         cfg.trust.set_last_addr(&server_fp, &addr)?;
     }
@@ -193,7 +213,7 @@ pub async fn connect(cfg: &ClientConfig, addr: &str, pin: Option<&str>) -> Resul
 /// as soon as it is known; then this waits for the answer, up to
 /// [`APPROVAL_TIMEOUT`]. Already paired servers are simply connected.
 pub async fn request_pairing(cfg: &ClientConfig, addr: &str, on_code: impl FnOnce(&str, &str)) -> Result<Session> {
-    let Handshake { mut stream, addr, server_fp, server_name, binding, client_trusted, approval } =
+    let Handshake { mut stream, addr, server_fp, server_name, server_host, binding, client_trusted, approval } =
         handshake(cfg, addr).await?;
     if cfg.trust.is_trusted(&server_fp) && client_trusted {
         cfg.trust.set_last_addr(&server_fp, &addr)?;
@@ -229,7 +249,7 @@ pub async fn request_pairing(cfg: &ClientConfig, addr: &str, on_code: impl FnOnc
         }
         _ => return Err(remote(ErrorCode::Protocol, "unexpected reply".into())),
     }
-    trust_server(cfg, &server_name, &server_fp, &addr)?;
+    trust_server(cfg, &server_name, server_host.as_deref(), &server_fp, &addr)?;
     Ok(Session { stream, server_name, server_fingerprint: server_fp, addr })
 }
 

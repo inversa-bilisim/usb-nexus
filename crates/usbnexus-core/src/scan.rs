@@ -85,9 +85,14 @@ pub async fn scan(cfg: &ClientConfig, networks: &[String], port: u16) -> Vec<Dis
         tasks.spawn(async move {
             let _permit = limit.acquire_owned().await.ok()?;
             let addr = SocketAddr::from((ip, port));
-            let (name, fingerprint) =
+            let found =
                 tokio::time::timeout(PROBE_TIMEOUT, client::identify(&cfg, &addr.to_string())).await.ok()?.ok()?;
-            Some(Discovered { name, fingerprint, addrs: vec![addr] })
+            Some(Discovered {
+                name: found.name,
+                hostname: found.hostname,
+                fingerprint: found.fingerprint,
+                addrs: vec![addr],
+            })
         });
     }
     let mut found: Vec<Discovered> = vec![];

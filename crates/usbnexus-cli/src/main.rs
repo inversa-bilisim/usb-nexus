@@ -103,6 +103,10 @@ pub struct InstallOpts {
     /// File holding the new web password (read, then left to the caller to delete).
     #[arg(long, value_name = "FILE")]
     web_password_file: Option<PathBuf>,
+    /// File holding the name other computers see (UTF-8, or UTF-16 with a
+    /// byte order mark).
+    #[arg(long, value_name = "FILE")]
+    name_file: Option<PathBuf>,
 }
 
 #[cfg(windows)]
@@ -191,6 +195,16 @@ enum Cmd {
         #[arg(long, requires = "shared_device", num_args = 1..)]
         only: Vec<String>,
     },
+    /// Show or change the name other computers see.
+    Name {
+        new_name: Option<String>,
+    },
+    /// Writes the chosen name (or the host name) to FILE as UTF-16 with a
+    /// byte order mark (for the Windows installer).
+    #[command(hide = true)]
+    SavedName {
+        file: PathBuf,
+    },
     /// Show or set the address blocks scanned besides the local network.
     Networks {
         blocks: Vec<String>,
@@ -248,7 +262,7 @@ impl Ctx {
 
     fn client_config(&self) -> Result<ClientConfig> {
         Ok(ClientConfig {
-            name: self.name.clone(),
+            name: self.name.clone().into(),
             identity: self.identity()?,
             trust: self.servers()?,
             clients: self.clients()?,
@@ -288,15 +302,6 @@ fn default_state_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(".usbnexus"))
 }
 
-fn default_name() -> String {
-    let from_file = |p: &str| std::fs::read_to_string(p).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-    from_file("/proc/sys/kernel/hostname")
-        .or_else(|| from_file("/etc/hostname"))
-        .or_else(|| std::env::var("COMPUTERNAME").ok())
-        .or_else(|| std::env::var("HOSTNAME").ok())
-        .unwrap_or_else(|| "usbnexus".into())
-}
-
 /// Finds `--lang` before clap runs, so help output is already translated.
 fn lang_from_args() -> Option<String> {
     let args: Vec<String> = std::env::args().collect();
@@ -315,9 +320,15 @@ fn main() -> ExitCode {
         Err(e) => e.exit(),
     };
 
+    let dir = cli.state_dir.clone().unwrap_or_else(default_state_dir);
     let ctx = Ctx {
-        dir: cli.state_dir.clone().unwrap_or_else(default_state_dir),
-        name: cli.name.clone().unwrap_or_else(default_name),
+        dir: dir.clone(),
+        // A name chosen in the installer or the app, else the host name.
+        name: cli
+            .name
+            .clone()
+            .or_else(|| usbnexus_core::daemon::saved_name(&dir))
+            .unwrap_or_else(usbnexus_core::name::hostname),
         socket: cli.socket.clone().unwrap_or_else(usbnexus_core::api::default_socket),
     };
 
@@ -397,6 +408,12 @@ async fn run(ctx: &Ctx, cmd: Cmd) -> Result<()> {
         Cmd::Log { level } => log_cmd(ctx, level).await,
         Cmd::Update { check } => update_cmd(ctx, check).await,
         Cmd::Networks { blocks, clear } => networks_cmd(ctx, blocks, clear).await,
+        Cmd::Name { new_name } => name_cmd(ctx, new_name).await,
+        Cmd::SavedName { file } => {
+            let mut data = vec![0xFF, 0xFE];
+            data.extend(ctx.name.encode_utf16().flat_map(u16::to_le_bytes));
+            std::fs::write(&file, data).with_context(|| format!("writing {}", file.display()))
+        }
         Cmd::History { csv, limit } => history(ctx, csv, limit).await,
         Cmd::Forget { peer } => forget(ctx, &peer),
         Cmd::Api { request } => {
@@ -815,6 +832,7 @@ async fn discover(ctx: &Ctx, timeout: u64) -> Result<()> {
                     paired: trust.is_trusted(&d.fingerprint),
                     address: d.addrs.first().map(|a| a.to_string()),
                     name: d.name,
+                    hostname: d.hostname,
                     fingerprint: d.fingerprint,
                 })
                 .collect()
@@ -829,13 +847,17 @@ async fn discover(ctx: &Ctx, timeout: u64) -> Result<()> {
         .map(|d| {
             vec![
                 d.name,
+                d.hostname.unwrap_or_default(),
                 short_fingerprint(&d.fingerprint),
                 d.address.unwrap_or_default(),
                 if d.paired { t!("yes") } else { t!("no") },
             ]
         })
         .collect();
-    ui::table(&[t!("col-name"), t!("col-fingerprint"), t!("col-address"), t!("discover-paired")], &rows);
+    ui::table(
+        &[t!("col-name"), t!("col-hostname"), t!("col-fingerprint"), t!("col-address"), t!("discover-paired")],
+        &rows,
+    );
     Ok(())
 }
 
@@ -1086,7 +1108,14 @@ fn peer_rows(store: &TrustStore) -> Vec<Vec<String>> {
     store
         .peers()
         .into_iter()
-        .map(|p| vec![p.name, short_fingerprint(&p.fingerprint), p.last_addr.unwrap_or_default()])
+        .map(|p| {
+            vec![
+                p.name,
+                p.hostname.unwrap_or_default(),
+                short_fingerprint(&p.fingerprint),
+                p.last_addr.unwrap_or_default(),
+            ]
+        })
         .collect()
 }
 
@@ -1096,7 +1125,7 @@ fn peers(ctx: &Ctx) -> Result<()> {
         println!("{}", t!("peers-empty"));
         return Ok(());
     }
-    let headers = [t!("col-name"), t!("col-fingerprint"), t!("col-address")];
+    let headers = [t!("col-name"), t!("col-hostname"), t!("col-fingerprint"), t!("col-address")];
     for (title, rows) in [("peers-servers", servers), ("peers-clients", clients)] {
         if !rows.is_empty() {
             println!("{}", t!(title));
@@ -1178,6 +1207,20 @@ async fn access_cmd(ctx: &Ctx, device: Option<String>, everyone: bool, only: Vec
 }
 
 /// Shows the other networks the service scans, or replaces them.
+async fn name_cmd(ctx: &Ctx, new_name: Option<String>) -> Result<()> {
+    use usbnexus_core::api::{self, Request, StatusView};
+    if let Some(name) = new_name {
+        let name = usbnexus_core::name::validate(&name)?;
+        api::call::<()>(&ctx.socket, &Request::SetName { name: name.clone() }).await?;
+        println!("{}", t!("name-changed", name = name.as_str()));
+        return Ok(());
+    }
+    let status: StatusView = api::call(&ctx.socket, &Request::Status).await?;
+    println!("{}", t!("name-current", name = status.name.as_str()));
+    println!("{}", t!("name-hostname", hostname = status.hostname.as_str()));
+    Ok(())
+}
+
 async fn networks_cmd(ctx: &Ctx, blocks: Vec<String>, clear: bool) -> Result<()> {
     use usbnexus_core::api::{self, Request, StatusView};
     let list: Vec<String> = if clear || !blocks.is_empty() {

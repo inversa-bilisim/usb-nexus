@@ -445,9 +445,9 @@ gui-blocked-section = Engellenen bilgisayarlar
 gui-unblock = Engeli kaldır
 gui-pick-computer = Paylaştığı cihazları görmek için eşleştirilmiş bir bilgisayar seçin.
 gui-pin-of-this = Bu bilgisayarın PIN'i
-gui-panel-no-client = Bu bilgisayar başka bilgisayarların cihazlarını kullanmak için kurulmadı (bkz. Ayarlar).
+gui-panel-no-client = Bu bilgisayarda istemci rolü kapalı.
 gui-add = Ekle
-gui-added-here = Bu bilgisayara eklendi
+gui-added-here = Bağlı
 gui-only-allowed-note = Yalnızca kullanmanıza izin verilen cihazlar listelenir.
 gui-loading = Yükleniyor…
 gui-paired-on = Eşleştirildi: { $date }
@@ -498,3 +498,22 @@ arg-blocks = Taranacak IP blokları, ör. 192.168.12.0/24 (listenin yerine geçe
 arg-clear = Yeniden yalnızca yerel ağı tara.
 networks-none = Yalnızca yerel ağda aranıyor.
 networks-header = Ayrıca aranan ağlar:
+
+## Computer names
+
+gui-rename = Adını değiştir
+gui-rename-title = Bu bilgisayarın adı
+gui-rename-body = Diğer bilgisayarlar bu bilgisayarı bu adla görür.
+gui-computer-name = Ad
+gui-name-taken = Ağda { $name } adlı başka bir bilgisayar var. Bu adı yine de kullanabilirsiniz, ancak iki bilgisayar karıştırılabilir.
+gui-rename-hostname = Sistem adı: { $hostname }. Adresin yanında gösterilir.
+gui-detach = Çıkar
+err-invalid-name = 1 ile 40 karakter arasında bir ad girin.
+cmd-name-about = Diğer bilgisayarların gördüğü adı gösterir veya değiştirir.
+arg-new-name = Yeni ad (en fazla 40 karakter).
+arg-name-file = Bu bilgisayarın adını içeren dosya.
+name-current = Ad: { $name }
+name-hostname = Sistem adı: { $hostname }
+name-changed = Bu bilgisayarın adı artık { $name }.
+col-hostname = SİSTEM ADI
+setup-name = Bu bilgisayarın adı (diğer bilgisayarlar bu adı görür):

@@ -26,6 +26,10 @@ pub enum ClientMsg {
     Hello {
         version: u32,
         name: String,
+        /// The operating system's computer name (see [`crate::name`]);
+        /// not sent by 1.0 and older.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        hostname: String,
     },
     PairStart {
         spake: Vec<u8>,
@@ -53,6 +57,9 @@ pub enum ServerMsg {
     Welcome {
         version: u32,
         name: String,
+        /// The operating system's computer name; not sent by 1.0 and older.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        hostname: String,
         client_trusted: bool,
         pairing_open: bool,
         /// The server accepts pairing requests without a PIN.

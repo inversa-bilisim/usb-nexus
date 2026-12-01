@@ -448,9 +448,9 @@ gui-blocked-section = Ordinateurs bloqués
 gui-unblock = Débloquer
 gui-pick-computer = Choisissez un ordinateur appairé pour voir les périphériques qu’il partage.
 gui-pin-of-this = Code PIN de cet ordinateur
-gui-panel-no-client = Cet ordinateur n’est pas configuré pour utiliser les périphériques d’autres ordinateurs (voir Paramètres).
+gui-panel-no-client = Le rôle client est désactivé sur cet ordinateur.
 gui-add = Ajouter
-gui-added-here = Ajouté à cet ordinateur
+gui-added-here = Connecté
 gui-only-allowed-note = Seuls les périphériques que vous pouvez utiliser sont affichés.
 gui-loading = Chargement…
 gui-paired-on = Appairé le { $date }
@@ -501,3 +501,22 @@ arg-blocks = Plages d’adresses à parcourir, p. ex. 192.168.12.0/24 (remplace 
 arg-clear = Ne parcourir à nouveau que le réseau local.
 networks-none = Seul le réseau local est parcouru.
 networks-header = Autres réseaux parcourus :
+
+## Computer names
+
+gui-rename = Renommer
+gui-rename-title = Nom de cet ordinateur
+gui-rename-body = Les autres ordinateurs voient cet ordinateur sous ce nom.
+gui-computer-name = Nom
+gui-name-taken = Un autre ordinateur du réseau s'appelle déjà { $name }. Vous pouvez quand même utiliser ce nom, mais les deux risquent d'être confondus.
+gui-rename-hostname = Nom système : { $hostname }. Il est affiché à côté de l'adresse.
+gui-detach = Déconnecter
+err-invalid-name = Saisissez un nom de 1 à 40 caractères.
+cmd-name-about = Affiche ou modifie le nom que voient les autres ordinateurs.
+arg-new-name = Nouveau nom (40 caractères au plus).
+arg-name-file = Fichier contenant le nom de cet ordinateur.
+name-current = Nom : { $name }
+name-hostname = Nom système : { $hostname }
+name-changed = Cet ordinateur s'appelle désormais { $name }.
+col-hostname = NOM SYSTÈME
+setup-name = Nom de cet ordinateur (les autres ordinateurs le voient sous ce nom) :

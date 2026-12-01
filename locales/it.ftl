@@ -445,9 +445,9 @@ gui-blocked-section = Computer bloccati
 gui-unblock = Sblocca
 gui-pick-computer = Scegli un computer associato per vedere i dispositivi che condivide.
 gui-pin-of-this = PIN di questo computer
-gui-panel-no-client = Questo computer non è configurato per usare i dispositivi di altri computer (vedi Impostazioni).
+gui-panel-no-client = Il ruolo client è disattivato su questo computer.
 gui-add = Aggiungi
-gui-added-here = Aggiunto a questo computer
+gui-added-here = Collegato
 gui-only-allowed-note = Sono elencati solo i dispositivi che puoi usare.
 gui-loading = Caricamento…
 gui-paired-on = Associato il { $date }
@@ -498,3 +498,22 @@ arg-blocks = Blocchi di indirizzi da cercare, ad es. 192.168.12.0/24 (sostituisc
 arg-clear = Cerca di nuovo solo nella rete locale.
 networks-none = Si cerca solo nella rete locale.
 networks-header = Altre reti in cui si cerca:
+
+## Computer names
+
+gui-rename = Rinomina
+gui-rename-title = Nome di questo computer
+gui-rename-body = Gli altri computer vedono questo computer con questo nome.
+gui-computer-name = Nome
+gui-name-taken = Un altro computer della rete si chiama già { $name }. È comunque possibile usare questo nome, ma i due potrebbero essere confusi.
+gui-rename-hostname = Nome di sistema: { $hostname }. Viene mostrato accanto all'indirizzo.
+gui-detach = Scollega
+err-invalid-name = Inserire un nome da 1 a 40 caratteri.
+cmd-name-about = Mostra o cambia il nome che vedono gli altri computer.
+arg-new-name = Nuovo nome (al massimo 40 caratteri).
+arg-name-file = File con il nome di questo computer.
+name-current = Nome: { $name }
+name-hostname = Nome di sistema: { $hostname }
+name-changed = Ora questo computer si chiama { $name }.
+col-hostname = NOME DI SISTEMA
+setup-name = Nome di questo computer (gli altri computer lo vedono con questo nome):

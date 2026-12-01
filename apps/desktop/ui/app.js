@@ -85,6 +85,7 @@ const ICONS = {
   settings: "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4",
   shield: "M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z",
   download: "M12 4v11M7 10l5 5 5-5M5 20h14",
+  pencil: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
 };
 
 function icon(name, cls) {
@@ -305,6 +306,17 @@ function hostOf(addr) {
   return (addr || "").replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
 }
 
+/** A computer's host name, unless it is just its chosen name again. */
+function distinctHost(name, hostname) {
+  return hostname && hostname.toLowerCase() !== (name || "").toLowerCase() ? hostname : null;
+}
+
+/** Address and host name of a computer, for a meta line. */
+function addressParts(address, name, hostname) {
+  const host = distinctHost(name, hostname);
+  return [address ? h("span", { class: "mono" }, address) : null, host ? h("span", { class: "mono" }, host) : null];
+}
+
 /** m:ss */
 function mmss(secs) {
   const s = Math.max(0, Math.round(secs));
@@ -342,8 +354,18 @@ async function pageThis() {
     h(
       "div",
       { class: "row-body" },
-      h("h1", {}, status.name),
-      h("div", { class: "row-meta" }, ...(status.addresses || []).slice(0, 2).map((a) => h("span", { class: "mono" }, a))),
+      h(
+        "div",
+        { class: "name-line" },
+        h("h1", {}, status.name),
+        h("button", { class: "btn ghost icon-only", title: t("gui-rename"), "aria-label": t("gui-rename"), onclick: () => act(() => renameDialog(status)) }, icon("pencil")),
+      ),
+      h(
+        "div",
+        { class: "row-meta" },
+        ...(status.addresses || []).slice(0, 2).map((a) => h("span", { class: "mono" }, a)),
+        distinctHost(status.name, status.hostname) ? h("span", { class: "mono" }, status.hostname) : null,
+      ),
     ),
     h("span", { class: "badge ok" }, t("gui-service-running")),
   );
@@ -351,6 +373,65 @@ async function pageThis() {
   if (r.server) parts.push(...(await myDevicesSection()));
   if (r.client) parts.push(...(await attachedSection()));
   return parts;
+}
+
+// Changing the name other computers see; warns (but allows it) when another
+// computer already uses the name.
+async function renameDialog(status) {
+  const peers = await api("peers");
+  discover(false);
+  const others = () => {
+    const names = new Map();
+    for (const p of [...pairedComputers(peers), ...(lastDiscovery || [])]) {
+      if (p.fingerprint !== status.fingerprint) names.set(p.fingerprint, p.name);
+    }
+    return [...names.values()].map((n) => n.trim().toLowerCase());
+  };
+  const input = h("input", { type: "text", value: status.name, maxlength: "40", autocomplete: "off", required: true });
+  const warn = h("p", { class: "note warn-text", role: "status" });
+  const errorEl = h("div", { class: "form-error", role: "alert" });
+  const save = h("button", { class: "btn primary", type: "submit" }, t("gui-save"));
+  const check = () => {
+    const v = input.value.trim();
+    save.disabled = !v;
+    warn.textContent = v && others().includes(v.toLowerCase()) ? t("gui-name-taken", { name: v }) : "";
+    warn.hidden = !warn.textContent;
+  };
+  input.addEventListener("input", check);
+  check();
+  const form = h(
+    "form",
+    {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        errorEl.textContent = "";
+        const name = input.value.trim();
+        if (name === status.name) return close();
+        save.disabled = true;
+        try {
+          await api("set_name", { name });
+        } catch (err) {
+          save.disabled = false;
+          if (!(err instanceof ServiceDown)) errorEl.textContent = errorText(err);
+          return;
+        }
+        close();
+        toast(t("gui-saved"));
+        state.status = await api("status");
+        await render();
+      },
+    },
+    h("h2", {}, t("gui-rename-title")),
+    h("p", {}, t("gui-rename-body")),
+    h("label", { class: "field" }, t("gui-computer-name"), input),
+    warn,
+    distinctHost("", status.hostname) ? h("p", { class: "note muted" }, t("gui-rename-hostname", { hostname: status.hostname })) : null,
+    errorEl,
+    h("div", { class: "modal-actions" }, h("button", { class: "btn", type: "button", onclick: () => close() }, t("gui-cancel")), save),
+  );
+  const close = openModal(form);
+  input.focus();
+  input.select();
 }
 
 async function myDevicesSection() {
@@ -652,7 +733,13 @@ function computerRow(p, { selected, end, onclick }) {
       "div",
       { class: "row-body" },
       h("div", { class: "row-title" }, p.name),
-      h("div", { class: "row-meta" }, p.online === false ? h("span", {}, t("gui-offline")) : p.address ? h("span", { class: "mono" }, hostOf(p.address)) : null),
+      h(
+        "div",
+        { class: "row-meta" },
+        ...(p.online === false
+          ? [h("span", {}, t("gui-offline")), ...addressParts(null, p.name, p.hostname)]
+          : addressParts(p.address ? hostOf(p.address) : null, p.name, p.hostname)),
+      ),
     ),
     h("div", { class: "row-end" }, end),
   );
@@ -668,7 +755,13 @@ async function pageNetwork() {
     const d = found.get(p.fingerprint);
     const c = remoteCache.get(p.fingerprint);
     const reachable = c && c.devices && !c.error && Date.now() - c.at < 15000;
-    return { ...p, name: (d && d.name) || p.name, address: (d && d.address) || p.last_addr, online: !!d || !!reachable };
+    return {
+      ...p,
+      name: (d && d.name) || p.name,
+      hostname: (d && d.hostname) || p.hostname,
+      address: (d && d.address) || p.last_addr,
+      online: !!d || !!reachable,
+    };
   });
   paired.sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
   const known = new Set([...paired, ...peers.blocked].map((p) => p.fingerprint));
@@ -737,7 +830,7 @@ async function pageNetwork() {
 function computerPanel(p) {
   const c = loadRemote(p.fingerprint);
   let body;
-  if (!roles().client) body = h("p", { class: "muted" }, t("gui-panel-no-client"));
+  if (!roles().client) body = h("div", { class: "empty small" }, t("gui-panel-no-client"));
   else if (c.devices && !c.error) {
     const rows = c.devices
       .filter((d) => d.allowed)
@@ -759,8 +852,21 @@ function computerPanel(p) {
           icon("plus"),
           t("gui-add"),
         );
+        const detach = h(
+          "button",
+          {
+            class: "btn small",
+            onclick: () =>
+              act(async () => {
+                await api("detach", { server: p.fingerprint, device: d.id });
+                remoteCache.delete(p.fingerprint);
+                await refresh();
+              }),
+          },
+          t("gui-detach"),
+        );
         const end = d.attached_here
-          ? h("span", { class: "badge ok" }, t("gui-added-here"))
+          ? detach
           : [
               d.in_use ? h("span", { class: "badge warn" }, t("gui-in-use-elsewhere")) : null,
               d.present ? null : h("span", { class: "badge warn" }, t("gui-not-plugged-in")),
@@ -770,7 +876,12 @@ function computerPanel(p) {
           "div",
           { class: "row" + (d.present ? "" : " absent") },
           h("div", { class: "tile" + (d.attached_here ? " on" : "") }, icon("usb")),
-          h("div", { class: "row-body" }, h("div", { class: "row-title" }, deviceName(d)), deviceMeta(d)),
+          h(
+            "div",
+            { class: "row-body" },
+            h("div", { class: "row-title" }, deviceName(d), d.attached_here ? h("span", { class: "badge ok" }, t("gui-added-here")) : null),
+            deviceMeta(d),
+          ),
           h("div", { class: "row-end" }, end),
         );
       });
@@ -787,22 +898,22 @@ function computerPanel(p) {
       h(
         "div",
         { class: "row-body" },
-        h("h2", {}, p.name),
-        h(
-          "div",
-          { class: "row-meta" },
-          p.address ? h("span", { class: "mono" }, hostOf(p.address)) : null,
-          p.paired_at ? h("span", {}, t("gui-paired-on", { date: new Date(p.paired_at * 1000).toLocaleDateString(state.lang || undefined) })) : null,
-        ),
+        h("div", { class: "name-line" }, h("h2", {}, p.name), h("span", { class: "badge" + (p.online ? " ok" : "") }, p.online ? t("gui-online") : t("gui-offline"))),
+        h("div", { class: "row-meta" }, ...addressParts(p.address ? hostOf(p.address) : null, p.name, p.hostname)),
       ),
-      h("span", { class: "badge" + (p.online ? " ok" : "") }, p.online ? t("gui-online") : t("gui-offline")),
+      h("button", { class: "btn danger", onclick: () => confirmForget(p) }, t("gui-unpair")),
     ),
     h("div", { class: "panel-body" }, h("h3", { class: "section-title" }, t("gui-shared-devices")), body),
     h(
       "div",
       { class: "panel-foot" },
-      h("details", { class: "details" }, h("summary", {}, t("gui-details")), h("div", {}, t("gui-fingerprint"), ": ", h("span", { class: "mono" }, shortFp(p.fingerprint)))),
-      h("button", { class: "btn danger", onclick: () => confirmForget(p) }, t("gui-unpair")),
+      h(
+        "details",
+        { class: "details" },
+        h("summary", {}, t("gui-details")),
+        p.paired_at ? h("div", {}, t("gui-paired-on", { date: new Date(p.paired_at * 1000).toLocaleDateString(state.lang || undefined) })) : null,
+        h("div", {}, t("gui-fingerprint"), ": ", h("span", { class: "mono" }, shortFp(p.fingerprint))),
+      ),
     ),
   );
 }
@@ -1006,7 +1117,7 @@ function pairRequestDialog(r) {
         "div",
         { class: "who" },
         h("div", { class: "tile on" }, icon("computer")),
-        h("div", {}, h("strong", {}, r.name), h("div", { class: "mono muted" }, r.address)),
+        h("div", {}, h("strong", {}, r.name), h("div", { class: "row-meta" }, ...addressParts(r.address, r.name, r.hostname))),
       ),
       h("div", { class: "pin" }, r.code),
       info,
@@ -1347,7 +1458,7 @@ async function pageSettings() {
   const web = await webCard();
   const startup = await startupCard();
   const updates = await updateCard();
-  return [pageHead(t("gui-settings-title"), null), updates, networksCard(status), rolesForm(r), web, startup, retentionForm];
+  return [pageHead(t("gui-settings-title"), null), h("div", { class: "settings" }, updates, networksCard(status), rolesForm(r), web, startup, retentionForm)];
 }
 
 // Address blocks scanned besides the local network (mDNS does not cross

@@ -1,6 +1,7 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
-; USB Nexus installer pages: roles (server / client / web access) and web
-; interface settings, and applying the choices after the files are copied.
+; USB Nexus installer pages: the computer's name and roles (server / client /
+; web access), web interface settings, and applying the choices after the
+; files are copied.
 ;
 ; Included by installer.nsi after its languages (so usbnexus-strings.nsh can use
 ; them) and its variables ($PassiveMode). Texts come from usbnexus-strings.nsh.
@@ -20,6 +21,8 @@ Var UN_Web
 Var UN_WebLan
 Var UN_WebPort
 Var UN_WebPw
+; The name other computers see (the current one, or the Windows name).
+Var UN_Name
 ; Whether the choices were loaded, and whether the pages were shown (not in
 ; silent or passive mode; then the web settings are left as they are).
 Var UN_Loaded
@@ -30,6 +33,7 @@ Var UN_UsbipNeed
 Var UN_HasPw
 Var UN_PortOk
 
+Var UN_NameBox
 Var UN_ServerBox
 Var UN_ClientBox
 Var UN_WebBox
@@ -73,6 +77,23 @@ Function usbnexus_LoadChoices
   ${Else}
     StrCpy $UN_HasPw 0
   ${EndIf}
+
+  ; The name chosen before (UTF-16 file, as it may hold any letters), or
+  ; the Windows name for a first installation.
+  StrCpy $UN_Name ""
+  nsExec::Exec '"$PLUGINSDIR\usbnexus.exe" saved-name "$PLUGINSDIR\name.txt"'
+  Pop $0
+  ${If} $0 == 0
+    ClearErrors
+    FileOpen $1 "$PLUGINSDIR\name.txt" r
+    ${IfNot} ${Errors}
+      FileReadWord $1 $2 ; byte order mark
+      FileReadUTF16LE $1 $UN_Name 1024
+      FileClose $1
+    ${EndIf}
+    Delete "$PLUGINSDIR\name.txt"
+  ${EndIf}
+  ${IfThen} $UN_Name == "" ${|} ReadEnvStr $UN_Name COMPUTERNAME ${|}
 FunctionEnd
 
 ; ---------------------------------------------------------------- roles page
@@ -85,20 +106,27 @@ Function usbnexus_RolesPage
   Pop $0
   ${IfThen} $0 == error ${|} Abort ${|}
 
-  ${NSD_CreateCheckbox} 0 8u 100% 12u "$(setup_role_server)"
+  ${NSD_CreateLabel} 0 0 100% 10u "$(setup_name)"
+  Pop $0
+  ${NSD_CreateText} 0 11u 180u 12u "$UN_Name"
+  Pop $UN_NameBox
+  ${NSD_LimitText} $UN_NameBox 40
+  ${NSD_OnChange} $UN_NameBox usbnexus_RolesClicked
+
+  ${NSD_CreateCheckbox} 0 34u 100% 12u "$(setup_role_server)"
   Pop $UN_ServerBox
   ${NSD_SetState} $UN_ServerBox $UN_Server
   ${NSD_OnClick} $UN_ServerBox usbnexus_RolesClicked
 
-  ${NSD_CreateCheckbox} 0 30u 100% 12u "$(setup_role_client)"
+  ${NSD_CreateCheckbox} 0 54u 100% 12u "$(setup_role_client)"
   Pop $UN_ClientBox
   ${NSD_SetState} $UN_ClientBox $UN_Client
   ${NSD_OnClick} $UN_ClientBox usbnexus_RolesClicked
 
-  ${NSD_CreateLabel} 12u 44u -12u 30u ""
+  ${NSD_CreateLabel} 12u 68u -12u 30u ""
   Pop $UN_Note
 
-  ${NSD_CreateCheckbox} 0 82u 100% 12u "$(setup_role_web)"
+  ${NSD_CreateCheckbox} 0 102u 100% 12u "$(setup_role_web)"
   Pop $UN_WebBox
   ${NSD_SetState} $UN_WebBox $UN_Web
   ${NSD_OnClick} $UN_WebBox usbnexus_RolesClicked
@@ -113,8 +141,9 @@ Function usbnexus_RolesClicked
 FunctionEnd
 
 ; Shows the usbip-win2 note while "client" is ticked, and allows "Next"
-; only with at least one of server and client.
+; only with a name and at least one of server and client.
 Function usbnexus_RolesUpdate
+  ${NSD_GetText} $UN_NameBox $UN_Name
   ${NSD_GetState} $UN_ServerBox $UN_Server
   ${NSD_GetState} $UN_ClientBox $UN_Client
   ${NSD_GetState} $UN_WebBox $UN_Web
@@ -131,7 +160,9 @@ Function usbnexus_RolesUpdate
     ShowWindow $UN_Note ${SW_HIDE}
   ${EndIf}
   GetDlgItem $0 $HWNDPARENT 1
-  ${If} $UN_Server == ${BST_CHECKED}
+  ${If} $UN_Name == ""
+    EnableWindow $0 0
+  ${ElseIf} $UN_Server == ${BST_CHECKED}
   ${OrIf} $UN_Client == ${BST_CHECKED}
     EnableWindow $0 1
   ${Else}
@@ -289,9 +320,19 @@ Function usbnexus_Configure
       StrCpy $1 "$1 --web off"
     ${EndIf}
   ${EndIf}
+  ${If} $UN_PagesShown == 1
+  ${AndIf} $UN_Name != ""
+    ; Any letters: passed in a UTF-16 file like the password.
+    FileOpen $2 "$PLUGINSDIR\name" w
+    FileWriteWord $2 0xFEFF
+    FileWriteUTF16LE $2 $UN_Name
+    FileClose $2
+    StrCpy $1 '$1 --name-file "$PLUGINSDIR\name"'
+  ${EndIf}
   nsExec::ExecToLog $1
   Pop $0
   Delete "$PLUGINSDIR\web-password"
+  Delete "$PLUGINSDIR\name"
   ${If} $0 != 0
     MessageBox MB_OK|MB_ICONEXCLAMATION "$(setup_service_failed)" /SD IDOK
   ${EndIf}

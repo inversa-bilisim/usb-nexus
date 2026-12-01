@@ -21,6 +21,7 @@ use crate::control::{ClientMsg, ErrorCode, ExportedDevice, ServerMsg};
 use crate::device_id::DeviceId;
 use crate::frame::{read_frame, write_frame};
 use crate::identity::Identity;
+use crate::name::LocalName;
 use crate::pairing::{
     approval_code, approval_commitment, approval_nonce, PairingWindow, Pake, Role, APPROVAL_TIMEOUT, MAX_REQUESTS,
     REQUEST_COOLDOWN,
@@ -42,7 +43,8 @@ const HANDOVER_CHECK: Duration = Duration::from_secs(1);
 const MAX_PENDING_REQUESTS: usize = 5;
 
 pub struct ServerConfig {
-    pub name: String,
+    /// This computer's chosen name (see [`crate::name`]).
+    pub name: LocalName,
     pub identity: Identity,
     /// Clients that may use this server.
     pub trust: TrustStore,
@@ -59,6 +61,8 @@ pub struct ServerConfig {
 pub struct PairRequest {
     pub id: u64,
     pub name: String,
+    /// The asking computer's host name (not sent by 1.0 and older).
+    pub hostname: Option<String>,
     pub fingerprint: String,
     pub addr: SocketAddr,
     /// The code the asking computer shows too.
@@ -175,7 +179,8 @@ impl Queues {
 type EventSink = Arc<dyn Fn(ServerEvent) + Send + Sync>;
 
 struct Inner {
-    name: String,
+    name: LocalName,
+    hostname: String,
     fingerprint: String,
     acceptor: TlsAcceptor,
     trust: TrustStore,
@@ -205,6 +210,7 @@ impl Server {
         Ok(Server {
             inner: Arc::new(Inner {
                 name: cfg.name,
+                hostname: crate::name::hostname(),
                 fingerprint: cfg.identity.fingerprint(),
                 acceptor,
                 trust: cfg.trust,
@@ -224,8 +230,8 @@ impl Server {
         &self.inner.fingerprint
     }
 
-    pub fn name(&self) -> &str {
-        &self.inner.name
+    pub fn name(&self) -> String {
+        self.inner.name.get()
     }
 
     /// Opens a pairing window with a random PIN and returns the PIN.
@@ -362,21 +368,26 @@ async fn handle(inner: Arc<Inner>, tcp: TcpStream, addr: SocketAddr) -> Result<(
     };
 
     let hello: ClientMsg = timeout(HANDSHAKE_TIMEOUT, read_frame(&mut tls)).await.context("hello timed out")??;
-    let ClientMsg::Hello { version, name: client_name } = hello else {
+    let ClientMsg::Hello { version, name: client_name, hostname: client_host } = hello else {
         return send_error(&mut tls, ErrorCode::Protocol, "expected hello").await;
     };
     if version != CONTROL_VERSION {
         return send_error(&mut tls, ErrorCode::Version, format!("server speaks version {CONTROL_VERSION}")).await;
     }
-    let client_name: String = client_name.chars().filter(|c| !c.is_control()).take(64).collect();
+    let client_name = crate::name::from_peer(&client_name);
+    let client_host = crate::name::host_from_peer(&client_host);
 
     let mut trusted = inner.trust.is_trusted(&client_fp);
+    if trusted {
+        remember_names(&inner, &client_fp, &client_name, client_host.as_deref());
+    }
     let pairing_open = inner.pairing.lock().unwrap().as_ref().is_some_and(|w| w.is_active());
     write_frame(
         &mut tls,
         &ServerMsg::Welcome {
             version: CONTROL_VERSION,
-            name: inner.name.clone(),
+            name: inner.name.get(),
+            hostname: inner.hostname.clone(),
             client_trusted: trusted,
             pairing_open,
             approval: true,
@@ -394,6 +405,7 @@ async fn handle(inner: Arc<Inner>, tcp: TcpStream, addr: SocketAddr) -> Result<(
             ClientMsg::Hello { .. } => return send_error(&mut tls, ErrorCode::Protocol, "duplicate hello").await,
             ClientMsg::PairStart { spake } => {
                 if pair(&inner, &mut tls, &spake, &binding, &client_fp, &client_name, addr).await? {
+                    remember_names(&inner, &client_fp, &client_name, client_host.as_deref());
                     trusted = true;
                 } else {
                     return Ok(());
@@ -403,7 +415,9 @@ async fn handle(inner: Arc<Inner>, tcp: TcpStream, addr: SocketAddr) -> Result<(
                 return send_error(&mut tls, ErrorCode::Protocol, "unexpected pairing message").await
             }
             ClientMsg::PairRequest => {
-                if approve(&inner, &mut tls, &binding, &client_fp, &client_name, addr).await? {
+                let client = Client { name: &client_name, fingerprint: &client_fp, addr };
+                if approve(&inner, &mut tls, &binding, &client, client_host.as_deref()).await? {
+                    remember_names(&inner, &client_fp, &client_name, client_host.as_deref());
                     trusted = true;
                 } else {
                     return Ok(());
@@ -489,6 +503,15 @@ where
     Ok(true)
 }
 
+/// Updates the names a paired computer is shown with, in both directions.
+fn remember_names(inner: &Inner, fingerprint: &str, name: &str, hostname: Option<&str>) {
+    for store in [&inner.trust, &inner.servers] {
+        if let Err(e) = store.set_names(fingerprint, name, hostname) {
+            warn!("could not save the name of {name}: {e:#}");
+        }
+    }
+}
+
 /// Trusts a newly paired client, both ways: it may use this computer's
 /// devices, and this computer may use its devices.
 fn trust_client(inner: &Inner, name: &str, fingerprint: &str, addr: SocketAddr) -> Result<()> {
@@ -496,6 +519,7 @@ fn trust_client(inner: &Inner, name: &str, fingerprint: &str, addr: SocketAddr) 
     if !inner.trust.is_trusted(fingerprint) {
         inner.trust.add(Peer {
             name: name.to_string(),
+            hostname: None,
             fingerprint: fingerprint.to_string(),
             last_addr: None,
             paired_at,
@@ -507,6 +531,7 @@ fn trust_client(inner: &Inner, name: &str, fingerprint: &str, addr: SocketAddr) 
         let last_addr = SocketAddr::new(addr.ip().to_canonical(), DEFAULT_PORT).to_string();
         inner.servers.add(Peer {
             name: name.to_string(),
+            hostname: None,
             fingerprint: fingerprint.to_string(),
             last_addr: Some(last_addr),
             paired_at,
@@ -522,13 +547,13 @@ async fn approve<S>(
     inner: &Inner,
     tls: &mut S,
     binding: &[u8],
-    client_fp: &str,
-    client_name: &str,
-    addr: SocketAddr,
+    client: &Client<'_>,
+    client_host: Option<&str>,
 ) -> Result<bool>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    let (client_fp, client_name, addr) = (client.fingerprint, client.name, client.addr);
     if inner.blocked.is_trusted(client_fp) {
         send_error(tls, ErrorCode::PairingRejected, "pairing rejected").await?;
         return Ok(false);
@@ -586,6 +611,7 @@ where
         let request = PairRequest {
             id,
             name: client_name.to_string(),
+            hostname: client_host.map(str::to_string),
             fingerprint: client_fp.to_string(),
             addr,
             code,
@@ -627,6 +653,7 @@ where
             if answer == PairAnswer::Block {
                 inner.blocked.add(Peer {
                     name: client_name.to_string(),
+                    hostname: client_host.map(str::to_string),
                     fingerprint: client_fp.to_string(),
                     last_addr: Some(addr.ip().to_canonical().to_string()),
                     paired_at: now_unix(),

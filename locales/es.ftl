@@ -448,9 +448,9 @@ gui-blocked-section = Equipos bloqueados
 gui-unblock = Desbloquear
 gui-pick-computer = Elija un equipo emparejado para ver los dispositivos que comparte.
 gui-pin-of-this = PIN de este equipo
-gui-panel-no-client = Este equipo no está configurado para usar dispositivos de otros equipos (vea Configuración).
+gui-panel-no-client = El rol de cliente está desactivado en este equipo.
 gui-add = Añadir
-gui-added-here = Añadido a este equipo
+gui-added-here = Conectado
 gui-only-allowed-note = Solo se muestran los dispositivos que puede usar.
 gui-loading = Cargando…
 gui-paired-on = Emparejado el { $date }
@@ -501,3 +501,22 @@ arg-blocks = Bloques de direcciones a buscar, p. ej. 192.168.12.0/24 (sustituye 
 arg-clear = Volver a buscar solo en la red local.
 networks-none = Solo se busca en la red local.
 networks-header = Otras redes en las que se busca:
+
+## Computer names
+
+gui-rename = Cambiar nombre
+gui-rename-title = Nombre de este equipo
+gui-rename-body = Los demás equipos ven este equipo con este nombre.
+gui-computer-name = Nombre
+gui-name-taken = Otro equipo de la red ya se llama { $name }. Puede usar el nombre igualmente, pero los dos podrían confundirse.
+gui-rename-hostname = Nombre del sistema: { $hostname }. Se muestra junto a la dirección.
+gui-detach = Desconectar
+err-invalid-name = Introduzca un nombre de 1 a 40 caracteres.
+cmd-name-about = Muestra o cambia el nombre que ven los demás equipos.
+arg-new-name = Nuevo nombre (40 caracteres como máximo).
+arg-name-file = Archivo con el nombre de este equipo.
+name-current = Nombre: { $name }
+name-hostname = Nombre del sistema: { $hostname }
+name-changed = Este equipo ahora se llama { $name }.
+col-hostname = NOMBRE DEL SISTEMA
+setup-name = Nombre de este equipo (los demás equipos lo ven con este nombre):

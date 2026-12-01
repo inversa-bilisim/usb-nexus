@@ -35,6 +35,7 @@ use crate::device_id::DeviceId;
 use crate::discovery;
 use crate::handover::{DeviceKind, Handover};
 use crate::identity::Identity;
+use crate::name::LocalName;
 use crate::server::{DeviceUse, Server, ServerConfig, ServerEvent};
 use crate::trust::{Peer, TrustStore};
 use crate::update::{self, UpdateSettings};
@@ -101,6 +102,9 @@ struct Config {
     /// Address blocks to scan besides the local network (mDNS).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     networks: Vec<String>,
+    /// The name other computers see; `None`: the host name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
 }
 
 impl Default for Config {
@@ -115,6 +119,7 @@ impl Default for Config {
             log_level: None,
             updates: UpdateSettings::default(),
             networks: vec![],
+            name: None,
         }
     }
 }
@@ -176,7 +181,7 @@ struct Slot {
 }
 
 struct Inner {
-    name: String,
+    name: LocalName,
     fingerprint: String,
     listen: String,
     config_path: PathBuf,
@@ -200,7 +205,7 @@ struct Inner {
     update: Mutex<UpdateState>,
     /// Looks for releases in the background (see [`Daemon::check_updates_daily`]).
     update_checker: Mutex<Option<JoinHandle<()>>>,
-    _mdns: Option<discovery::Advertiser>,
+    mdns: Mutex<Option<discovery::Advertiser>>,
     state_dir: PathBuf,
     /// Running web interface, or why it could not start.
     web: tokio::sync::Mutex<Result<Option<WebServer>, String>>,
@@ -253,24 +258,6 @@ fn usage_entry(ev: &ServerEvent) -> UsageEntry {
     }
 }
 
-/// This computer's addresses other computers can reach: IPv4 first, then
-/// IPv6 (not link-local), without loopback and duplicates.
-fn local_addresses() -> Vec<String> {
-    let Ok(ifs) = if_addrs::get_if_addrs() else { return vec![] };
-    let mut v4 = vec![];
-    let mut v6 = vec![];
-    for i in ifs.iter().filter(|i| !i.is_loopback()) {
-        match i.ip() {
-            std::net::IpAddr::V4(a) if !a.is_link_local() => v4.push(a.to_string()),
-            std::net::IpAddr::V6(a) if (a.segments()[0] & 0xffc0) != 0xfe80 => v6.push(a.to_string()),
-            _ => {}
-        }
-    }
-    v4.extend(v6);
-    v4.dedup();
-    v4
-}
-
 /// Whether a saved attachment key refers to a device listed by a server.
 fn refers_to(saved: &str, id: &str, busid: Option<&str>) -> bool {
     saved == id || (DeviceId::parse(saved).is_legacy() && Some(saved) == busid)
@@ -303,6 +290,8 @@ pub struct Setup {
     pub web_port: Option<u16>,
     /// New web password (at least 8 characters).
     pub web_password: Option<String>,
+    /// The name other computers see; an unusable one is ignored.
+    pub name: Option<String>,
 }
 
 /// Roles saved in `state_dir`; both if none were chosen.
@@ -310,7 +299,11 @@ pub fn saved_roles(state_dir: &Path) -> Roles {
     read_config(&state_dir.join("config.json")).ok().and_then(|c| c.roles).unwrap_or_default()
 }
 
-/// Web settings saved in `state_dir`.
+/// The name chosen for this computer, if any.
+pub fn saved_name(state_dir: &Path) -> Option<String> {
+    read_config(&state_dir.join("config.json")).ok().and_then(|c| c.name)
+}
+
 /// The log level saved in `state_dir` (`info` by default), for setting up
 /// logging before the daemon starts.
 pub fn saved_log_level(state_dir: &Path) -> String {
@@ -320,6 +313,7 @@ pub fn saved_log_level(state_dir: &Path) -> String {
         .unwrap_or_else(crate::api::default_log_level)
 }
 
+/// Web settings saved in `state_dir`.
 pub fn saved_web(state_dir: &Path) -> WebSettings {
     read_config(&state_dir.join("config.json")).map(|c| c.web).unwrap_or_default()
 }
@@ -333,6 +327,12 @@ pub fn apply_setup(state_dir: &Path, setup: Setup) -> Result<()> {
     let mut config = read_config(&path)?;
     if let Some(roles) = setup.roles {
         config.roles = Some(roles);
+    }
+    if let Some(name) = setup.name {
+        match crate::name::validate(&name) {
+            Ok(name) => config.name = Some(name),
+            Err(e) => warn!("name not changed: {e:#}"),
+        }
     }
     let web = &mut config.web;
     if let Some(password) = setup.web_password {
@@ -372,6 +372,8 @@ impl Daemon {
             write_config(&config_path, &config)?;
         }
         let usage = Arc::new(UsageLog::open(&opts.state_dir.join("usage.log"), config.usage_retention_days));
+        // A name chosen in the installer or the app wins over the default.
+        let name = LocalName::new(config.name.clone().unwrap_or(opts.name));
 
         let export = Arc::new(SharedExport::new(opts.host.clone(), config.shared.clone()));
         let events = {
@@ -398,7 +400,7 @@ impl Daemon {
         };
         let server = Server::with_events(
             ServerConfig {
-                name: opts.name.clone(),
+                name: name.clone(),
                 identity: identity.clone(),
                 trust: clients.clone(),
                 servers: servers.clone(),
@@ -420,7 +422,7 @@ impl Daemon {
             });
         }
         let mdns = if opts.mdns {
-            discovery::advertise(&opts.name, port, server.fingerprint())
+            discovery::advertise(&name.get(), port, server.fingerprint())
                 .map_err(|e| warn!("mDNS unavailable: {e:#}"))
                 .ok()
         } else {
@@ -430,14 +432,14 @@ impl Daemon {
         let saved = config.attachments.clone();
         let daemon = Daemon {
             inner: Arc::new(Inner {
-                name: opts.name.clone(),
+                name: name.clone(),
                 fingerprint: identity.fingerprint(),
                 listen,
                 config_path,
                 config: Mutex::new(config),
                 server,
                 export,
-                client: ClientConfig { name: opts.name, identity, trust: servers, clients: clients.clone() },
+                client: ClientConfig { name, identity, trust: servers, clients: clients.clone() },
                 clients,
                 blocked,
                 outgoing: Mutex::new(HashMap::new()),
@@ -452,7 +454,7 @@ impl Daemon {
                 poller: Mutex::new(None),
                 update: Mutex::default(),
                 update_checker: Mutex::new(None),
-                _mdns: mdns,
+                mdns: Mutex::new(mdns),
                 state_dir: opts.state_dir.clone(),
                 web: tokio::sync::Mutex::new(Ok(None)),
             }),
@@ -933,8 +935,8 @@ impl Daemon {
             return;
         }
         let started = async {
-            let id = web::web_identity(&self.inner.state_dir, &self.inner.name)?;
-            let mut server = web::start(self.clone(), &self.inner.name, &id, &settings, sessions).await?;
+            let id = web::web_identity(&self.inner.state_dir, &crate::name::hostname())?;
+            let mut server = web::start(self.clone(), self.inner.name.clone(), &id, &settings, sessions).await?;
             // Let this computer's browsers trust the certificate (Windows,
             // macOS). Failing is not fatal: the interface still works, with
             // a warning.
@@ -976,7 +978,7 @@ impl Daemon {
             lan: settings.lan,
             port,
             password_set: settings.password_hash.is_some(),
-            urls: if running.is_some() { web::urls(&settings, port, &self.inner.name) } else { vec![] },
+            urls: if running.is_some() { web::urls(&settings, port, &crate::name::hostname()) } else { vec![] },
             fingerprint: running.map(|r| r.0),
             trusted_locally,
             error,
@@ -1103,14 +1105,15 @@ impl Daemon {
                 let check = inner.setup_check.lock().unwrap().clone();
                 let setup_issues = check.map(|c| c(roles)).unwrap_or_default();
                 ok(StatusView {
-                    name: inner.name.clone(),
+                    name: inner.name.get(),
+                    hostname: crate::name::hostname(),
                     roles,
                     reboot_required: inner.reboot_required.load(std::sync::atomic::Ordering::Relaxed),
                     setup_issues,
                     fingerprint: inner.fingerprint.clone(),
                     version: env!("CARGO_PKG_VERSION").to_string(),
                     listen: inner.listen.clone(),
-                    addresses: local_addresses(),
+                    addresses: crate::netif::local_addresses(),
                     pairing: inner
                         .server
                         .pairing()
@@ -1124,6 +1127,7 @@ impl Daemon {
                         .map(|r| IncomingPairView {
                             id: r.id,
                             name: r.name,
+                            hostname: r.hostname,
                             fingerprint: r.fingerprint,
                             address: r.addr.ip().to_canonical().to_string(),
                             code: r.code,
@@ -1233,6 +1237,7 @@ impl Daemon {
                         paired: inner.client.trust.is_trusted(&d.fingerprint),
                         address: d.addrs.first().map(|a| a.to_string()),
                         name: d.name,
+                        hostname: d.hostname,
                         fingerprint: d.fingerprint,
                     })
                     .collect();
@@ -1303,6 +1308,19 @@ impl Daemon {
             }
             Request::Unblock { fingerprint } => {
                 inner.blocked.remove(&fingerprint)?;
+                ok(())
+            }
+            Request::SetName { name } => {
+                let name = crate::name::validate(&name)?;
+                inner.config.lock().unwrap().name = Some(name.clone());
+                self.save()?;
+                inner.name.set(name.clone());
+                if let Some(mdns) = inner.mdns.lock().unwrap().as_mut() {
+                    if let Err(e) = mdns.rename(&name) {
+                        warn!("could not announce the new name: {e:#}");
+                    }
+                }
+                tracing::info!(%name, "computer renamed");
                 ok(())
             }
             Request::SetNetworks { networks } => {

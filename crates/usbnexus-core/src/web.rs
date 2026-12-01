@@ -272,7 +272,7 @@ fn tls_config(id: &Identity) -> Result<Arc<rustls::ServerConfig>> {
 
 struct WebState {
     daemon: Daemon,
-    name: String,
+    name: crate::name::LocalName,
     password_hash: String,
     /// Session token -> expiry; shared with the [`WebServer`] so a restart
     /// after a settings change keeps the administrator signed in.
@@ -321,7 +321,7 @@ impl Drop for WebServer {
 /// Starts the web interface for `daemon`.
 pub async fn start(
     daemon: Daemon,
-    name: &str,
+    name: crate::name::LocalName,
     id: &Identity,
     settings: &WebSettings,
     sessions: Option<Sessions>,
@@ -337,13 +337,8 @@ pub async fn start(
     let port = addr.port();
     let acceptor = TlsAcceptor::from(tls_config(id)?);
     let sessions = sessions.unwrap_or_default();
-    let state = Arc::new(WebState {
-        daemon,
-        name: name.to_string(),
-        password_hash,
-        sessions: sessions.clone(),
-        failures: Mutex::default(),
-    });
+    let state =
+        Arc::new(WebState { daemon, name, password_hash, sessions: sessions.clone(), failures: Mutex::default() });
     let app = router(state);
     let task = tokio::spawn(async move {
         loop {
@@ -511,7 +506,7 @@ struct SessionView {
 }
 
 async fn session(State(s): State<Arc<WebState>>, headers: HeaderMap) -> Response {
-    json(StatusCode::OK, &SessionView { logged_in: s.logged_in(&headers), name: s.name.clone() })
+    json(StatusCode::OK, &SessionView { logged_in: s.logged_in(&headers), name: s.name.get() })
 }
 
 #[derive(Deserialize)]
@@ -565,7 +560,7 @@ async fn login(
         "{SESSION_COOKIE}={token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age={}",
         SESSION_LIFETIME.as_secs()
     );
-    let mut r = json(StatusCode::OK, &SessionView { logged_in: true, name: s.name.clone() });
+    let mut r = json(StatusCode::OK, &SessionView { logged_in: true, name: s.name.get() });
     if let Ok(v) = HeaderValue::from_str(&cookie) {
         r.headers_mut().insert(header::SET_COOKIE, v);
     }

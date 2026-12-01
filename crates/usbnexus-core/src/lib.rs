@@ -26,6 +26,8 @@ pub mod discovery;
 pub mod frame;
 pub mod handover;
 pub mod identity;
+pub mod name;
+pub mod netif;
 pub mod pairing;
 pub mod relay;
 pub mod scan;

@@ -1,6 +1,7 @@
 ﻿; Generated from locales/*.ftl (setup-* messages); do not edit.
 ; Regenerate: UPDATE_NSIS_STRINGS=1 cargo test -p usbnexus-i18n
 
+LangString setup_name ${LANG_ENGLISH} "Name of this computer (other computers see it under this name):"
 LangString setup_role_client ${LANG_ENGLISH} "Use as a client"
 LangString setup_role_server ${LANG_ENGLISH} "Use as a server"
 LangString setup_role_web ${LANG_ENGLISH} "Web access"
@@ -25,6 +26,7 @@ LangString setup_web_port_invalid ${LANG_ENGLISH} "✗ Enter a number between 1 
 LangString setup_web_subtitle ${LANG_ENGLISH} "Settings for managing this computer from a browser."
 LangString setup_web_title ${LANG_ENGLISH} "Web interface"
 
+LangString setup_name ${LANG_TURKISH} "Bu bilgisayarın adı (diğer bilgisayarlar bu adı görür):"
 LangString setup_role_client ${LANG_TURKISH} "İstemci olarak kullanacağım"
 LangString setup_role_server ${LANG_TURKISH} "Sunucu olarak kullanacağım"
 LangString setup_role_web ${LANG_TURKISH} "Web'den erişim olacak"
@@ -49,6 +51,7 @@ LangString setup_web_port_invalid ${LANG_TURKISH} "✗ 1 ile 65535 arasında bir
 LangString setup_web_subtitle ${LANG_TURKISH} "Bu bilgisayarı tarayıcıdan yönetmek için ayarlar."
 LangString setup_web_title ${LANG_TURKISH} "Web arayüzü"
 
+LangString setup_name ${LANG_GERMAN} "Name dieses Computers (andere Computer sehen ihn unter diesem Namen):"
 LangString setup_role_client ${LANG_GERMAN} "Als Client verwenden"
 LangString setup_role_server ${LANG_GERMAN} "Als Server verwenden"
 LangString setup_role_web ${LANG_GERMAN} "Webzugriff"
@@ -73,6 +76,7 @@ LangString setup_web_port_invalid ${LANG_GERMAN} "✗ Geben Sie eine Zahl zwisch
 LangString setup_web_subtitle ${LANG_GERMAN} "Einstellungen für die Verwaltung dieses Computers über einen Browser."
 LangString setup_web_title ${LANG_GERMAN} "Weboberfläche"
 
+LangString setup_name ${LANG_SPANISH} "Nombre de este equipo (los demás equipos lo ven con este nombre):"
 LangString setup_role_client ${LANG_SPANISH} "Usar como cliente"
 LangString setup_role_server ${LANG_SPANISH} "Usar como servidor"
 LangString setup_role_web ${LANG_SPANISH} "Acceso web"
@@ -97,6 +101,7 @@ LangString setup_web_port_invalid ${LANG_SPANISH} "✗ Introduzca un número ent
 LangString setup_web_subtitle ${LANG_SPANISH} "Configuración para administrar este equipo desde un navegador."
 LangString setup_web_title ${LANG_SPANISH} "Interfaz web"
 
+LangString setup_name ${LANG_FRENCH} "Nom de cet ordinateur (les autres ordinateurs le voient sous ce nom) :"
 LangString setup_role_client ${LANG_FRENCH} "Utiliser comme client"
 LangString setup_role_server ${LANG_FRENCH} "Utiliser comme serveur"
 LangString setup_role_web ${LANG_FRENCH} "Accès web"
@@ -121,6 +126,7 @@ LangString setup_web_port_invalid ${LANG_FRENCH} "✗ Entrez un nombre entre 1 e
 LangString setup_web_subtitle ${LANG_FRENCH} "Paramètres pour gérer cet ordinateur depuis un navigateur."
 LangString setup_web_title ${LANG_FRENCH} "Interface web"
 
+LangString setup_name ${LANG_ITALIAN} "Nome di questo computer (gli altri computer lo vedono con questo nome):"
 LangString setup_role_client ${LANG_ITALIAN} "Usa come client"
 LangString setup_role_server ${LANG_ITALIAN} "Usa come server"
 LangString setup_role_web ${LANG_ITALIAN} "Accesso web"
@@ -145,6 +151,7 @@ LangString setup_web_port_invalid ${LANG_ITALIAN} "✗ Inserire un numero tra 1 
 LangString setup_web_subtitle ${LANG_ITALIAN} "Impostazioni per gestire questo computer da un browser."
 LangString setup_web_title ${LANG_ITALIAN} "Interfaccia web"
 
+LangString setup_name ${LANG_PORTUGUESEBR} "Nome deste computador (os outros computadores o veem com este nome):"
 LangString setup_role_client ${LANG_PORTUGUESEBR} "Usar como cliente"
 LangString setup_role_server ${LANG_PORTUGUESEBR} "Usar como servidor"
 LangString setup_role_web ${LANG_PORTUGUESEBR} "Acesso pela web"
@@ -169,6 +176,7 @@ LangString setup_web_port_invalid ${LANG_PORTUGUESEBR} "✗ Digite um número en
 LangString setup_web_subtitle ${LANG_PORTUGUESEBR} "Configurações para gerenciar este computador a partir de um navegador."
 LangString setup_web_title ${LANG_PORTUGUESEBR} "Interface web"
 
+LangString setup_name ${LANG_RUSSIAN} "Имя этого компьютера (под ним его видят другие компьютеры):"
 LangString setup_role_client ${LANG_RUSSIAN} "Использовать как клиент"
 LangString setup_role_server ${LANG_RUSSIAN} "Использовать как сервер"
 LangString setup_role_web ${LANG_RUSSIAN} "Веб-доступ"
@@ -193,6 +201,7 @@ LangString setup_web_port_invalid ${LANG_RUSSIAN} "✗ Введите число
 LangString setup_web_subtitle ${LANG_RUSSIAN} "Настройки для управления этим компьютером из браузера."
 LangString setup_web_title ${LANG_RUSSIAN} "Веб-интерфейс"
 
+LangString setup_name ${LANG_JAPANESE} "このコンピューターの名前（ほかのコンピューターにはこの名前で表示されます）："
 LangString setup_role_client ${LANG_JAPANESE} "クライアントとして使用する"
 LangString setup_role_server ${LANG_JAPANESE} "サーバーとして使用する"
 LangString setup_role_web ${LANG_JAPANESE} "Web アクセスを使用する"
@@ -217,6 +226,7 @@ LangString setup_web_port_invalid ${LANG_JAPANESE} "✗ 1 から 65535 までの
 LangString setup_web_subtitle ${LANG_JAPANESE} "ブラウザーからこのコンピューターを管理するための設定です。"
 LangString setup_web_title ${LANG_JAPANESE} "Web インターフェース"
 
+LangString setup_name ${LANG_SIMPCHINESE} "此计算机的名称（其他计算机将看到此名称）："
 LangString setup_role_client ${LANG_SIMPCHINESE} "用作客户端"
 LangString setup_role_server ${LANG_SIMPCHINESE} "用作服务器"
 LangString setup_role_web ${LANG_SIMPCHINESE} "网页访问"

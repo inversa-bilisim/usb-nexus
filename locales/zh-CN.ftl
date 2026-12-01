@@ -448,9 +448,9 @@ gui-blocked-section = 已阻止的计算机
 gui-unblock = 取消阻止
 gui-pick-computer = 选择一台已配对的计算机以查看它共享的设备。
 gui-pin-of-this = 本机 PIN
-gui-panel-no-client = 本机未设置为使用其他计算机的设备（参见设置）。
+gui-panel-no-client = 此计算机已关闭客户端角色。
 gui-add = 添加
-gui-added-here = 已添加到本机
+gui-added-here = 已连接
 gui-only-allowed-note = 仅列出您有权使用的设备。
 gui-loading = 正在加载…
 gui-paired-on = 配对于 { $date }
@@ -501,3 +501,22 @@ arg-blocks = 要搜索的地址段，例如 192.168.12.0/24（替换列表）。
 arg-clear = 重新只搜索本地网络。
 networks-none = 只搜索本地网络。
 networks-header = 同时搜索的网络：
+
+## Computer names
+
+gui-rename = 重命名
+gui-rename-title = 此计算机的名称
+gui-rename-body = 其他计算机会以此名称看到这台计算机。
+gui-computer-name = 名称
+gui-name-taken = 网络中已有名为 { $name } 的计算机。仍可使用此名称，但两台计算机可能会被混淆。
+gui-rename-hostname = 系统名称：{ $hostname }。显示在地址旁边。
+gui-detach = 断开
+err-invalid-name = 请输入 1 到 40 个字符的名称。
+cmd-name-about = 显示或更改其他计算机看到的名称。
+arg-new-name = 新名称（最多 40 个字符）。
+arg-name-file = 包含此计算机名称的文件。
+name-current = 名称：{ $name }
+name-hostname = 系统名称：{ $hostname }
+name-changed = 此计算机现在名为 { $name }。
+col-hostname = 系统名称
+setup-name = 此计算机的名称（其他计算机将看到此名称）：

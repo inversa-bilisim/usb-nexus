@@ -19,6 +19,7 @@ use usbnexus_core::client::{self, AttachEvent, ClientConfig, ClientError, Target
 use usbnexus_core::control::{ErrorCode, RemoteError};
 use usbnexus_core::device_id::DeviceId;
 use usbnexus_core::identity::Identity;
+use usbnexus_core::name::LocalName;
 use usbnexus_core::server::{PairAnswer, PairRequest, Server, ServerConfig};
 use usbnexus_core::trust::TrustStore;
 use usbnexus_proto::{DeviceInfo, Speed};
@@ -133,6 +134,8 @@ struct Fixture {
     server_blocked: TrustStore,
     addr: String,
     client: ClientConfig,
+    /// The server's name, renamable while it runs.
+    server_name: LocalName,
 }
 
 async fn start() -> Fixture {
@@ -140,8 +143,9 @@ async fn start() -> Fixture {
     let server_servers = TrustStore::in_memory();
     let server_blocked = TrustStore::in_memory();
     let export = Arc::new(MockExport::default());
+    let server_name = LocalName::from("test-server");
     let server = Server::new(ServerConfig {
-        name: "test-server".into(),
+        name: server_name.clone(),
         identity: Identity::generate("test-server").unwrap(),
         trust: server_trust.clone(),
         servers: server_servers.clone(),
@@ -159,11 +163,34 @@ async fn start() -> Fixture {
         trust: TrustStore::in_memory(),
         clients: TrustStore::in_memory(),
     };
-    Fixture { server, export, server_trust, server_servers, server_blocked, addr, client }
+    Fixture { server, export, server_trust, server_servers, server_blocked, addr, client, server_name }
 }
 
 fn remote_code(e: &anyhow::Error) -> Option<ErrorCode> {
     e.downcast_ref::<RemoteError>().map(|r| r.code)
+}
+
+#[tokio::test]
+async fn names_follow_renames() {
+    let f = start().await;
+    f.server.open_pairing_with_pin("123456", Duration::from_secs(60));
+    client::connect(&f.client, &f.addr, Some("123456")).await.unwrap();
+    let host = usbnexus_core::name::hostname();
+    let client_fp = f.client.identity.fingerprint();
+    // Both sides learn the other's host name with the pairing.
+    assert_eq!(f.server_trust.get(&client_fp).unwrap().hostname.as_deref(), Some(host.as_str()));
+    assert_eq!(f.client.trust.get(f.server.fingerprint()).unwrap().hostname.as_deref(), Some(host.as_str()));
+
+    // Renamed on both computers: the next connection updates the names
+    // remembered on the other side, in both trust stores.
+    f.server_name.set("Muhasebe Yazıcısı".into());
+    f.client.name.set("Depo".into());
+    let s = client::connect(&f.client, &f.addr, None).await.unwrap();
+    assert_eq!(s.server_name, "Muhasebe Yazıcısı");
+    assert_eq!(f.client.trust.get(f.server.fingerprint()).unwrap().name, "Muhasebe Yazıcısı");
+    assert_eq!(f.client.clients.get(f.server.fingerprint()).unwrap().name, "Muhasebe Yazıcısı");
+    assert_eq!(f.server_trust.get(&client_fp).unwrap().name, "Depo");
+    assert_eq!(f.server_servers.get(&client_fp).unwrap().name, "Depo");
 }
 
 #[tokio::test]

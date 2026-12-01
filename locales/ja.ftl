@@ -448,9 +448,9 @@ gui-blocked-section = ブロックしたコンピューター
 gui-unblock = ブロック解除
 gui-pick-computer = 共有デバイスを表示するには、ペアリング済みのコンピューターを選んでください。
 gui-pin-of-this = このコンピューターの PIN
-gui-panel-no-client = このコンピューターは他のコンピューターのデバイスを使う設定になっていません（設定を参照）。
+gui-panel-no-client = このコンピューターではクライアントの役割がオフになっています。
 gui-add = 追加
-gui-added-here = このコンピューターに追加済み
+gui-added-here = 接続済み
 gui-only-allowed-note = 使用を許可されたデバイスだけが表示されます。
 gui-loading = 読み込み中…
 gui-paired-on = ペアリング日：{ $date }
@@ -501,3 +501,22 @@ arg-blocks = 検索するアドレス範囲（例：192.168.12.0/24、一覧を�
 arg-clear = 再びローカルネットワークだけを検索します。
 networks-none = ローカルネットワークだけを検索します。
 networks-header = ほかに検索するネットワーク：
+
+## Computer names
+
+gui-rename = 名前を変更
+gui-rename-title = このコンピューターの名前
+gui-rename-body = ほかのコンピューターにはこの名前で表示されます。
+gui-computer-name = 名前
+gui-name-taken = ネットワーク上に { $name } という名前のコンピューターがすでにあります。この名前のままでも使えますが、区別しにくくなります。
+gui-rename-hostname = システム名：{ $hostname }。アドレスの横に表示されます。
+gui-detach = 切断
+err-invalid-name = 1～40 文字の名前を入力してください。
+cmd-name-about = ほかのコンピューターに表示される名前を表示または変更します。
+arg-new-name = 新しい名前（40 文字以内）。
+arg-name-file = このコンピューターの名前を含むファイル。
+name-current = 名前：{ $name }
+name-hostname = システム名：{ $hostname }
+name-changed = このコンピューターの名前は { $name } になりました。
+col-hostname = システム名
+setup-name = このコンピューターの名前（ほかのコンピューターにはこの名前で表示されます）：

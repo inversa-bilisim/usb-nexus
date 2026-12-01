@@ -20,6 +20,8 @@ pub const SERVICE_TYPE: &str = "_usbnexus._tcp.local.";
 pub struct Advertiser {
     daemon: ServiceDaemon,
     fullname: String,
+    port: u16,
+    fingerprint: String,
 }
 
 impl Drop for Advertiser {
@@ -41,28 +43,68 @@ fn label(name: &str) -> String {
     }
 }
 
+/// The DNS-SD instance name: unique on the network as long as host names
+/// are (chosen names may repeat), and readable by 1.0 and older, which show
+/// it as the computer's name. At most 63 bytes.
+fn instance(name: &str, hostname: &str) -> String {
+    let full = match crate::name::distinct_host(name, Some(hostname)) {
+        Some(host) => format!("{name} ({host})"),
+        None => name.to_string(),
+    };
+    let mut out = String::new();
+    for c in full.chars() {
+        if out.len() + c.len_utf8() > 63 {
+            break;
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn record(name: &str, port: u16, fingerprint: &str) -> Result<ServiceInfo> {
+    let hostname = crate::name::hostname();
+    let host = format!("{}-{}.local.", label(&hostname), &fingerprint[..8.min(fingerprint.len())]);
+    // The full names travel in the TXT record (values up to 255 bytes).
+    let props = [("fp", fingerprint), ("v", "1"), ("name", name), ("host", hostname.as_str())];
+    Ok(ServiceInfo::new(SERVICE_TYPE, &instance(name, &hostname), &host, "", port, &props[..])
+        .context("building mDNS record")?
+        .enable_addr_auto())
+}
+
 pub fn advertise(name: &str, port: u16, fingerprint: &str) -> Result<Advertiser> {
     let daemon = ServiceDaemon::new().context("starting mDNS")?;
-    let host = format!("{}-{}.local.", label(name), &fingerprint[..8.min(fingerprint.len())]);
-    let props = [("fp", fingerprint), ("v", "1")];
-    let info = ServiceInfo::new(SERVICE_TYPE, name, &host, "", port, &props[..])
-        .context("building mDNS record")?
-        .enable_addr_auto();
+    let info = record(name, port, fingerprint)?;
     let fullname = info.get_fullname().to_string();
     daemon.register(info).context("registering mDNS service")?;
-    Ok(Advertiser { daemon, fullname })
+    Ok(Advertiser { daemon, fullname, port, fingerprint: fingerprint.to_string() })
+}
+
+impl Advertiser {
+    /// Announces a new name of this computer.
+    pub fn rename(&mut self, name: &str) -> Result<()> {
+        let info = record(name, self.port, &self.fingerprint)?;
+        let _ = self.daemon.unregister(&self.fullname);
+        self.fullname = info.get_fullname().to_string();
+        self.daemon.register(info).context("registering mDNS service")?;
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Discovered {
     pub name: String,
+    /// Host name (not announced by 1.0 and older).
+    pub hostname: Option<String>,
     pub fingerprint: String,
     pub addrs: Vec<SocketAddr>,
 }
 
 fn to_discovered(info: &ServiceInfo) -> Option<Discovered> {
     let fingerprint = info.get_property_val_str("fp")?.to_string();
-    let name = info.get_fullname().strip_suffix(SERVICE_TYPE)?.trim_end_matches('.').to_string();
+    let instance = info.get_fullname().strip_suffix(SERVICE_TYPE)?.trim_end_matches('.').to_string();
+    let name =
+        info.get_property_val_str("name").map(crate::name::from_peer).filter(|n| !n.is_empty()).unwrap_or(instance);
+    let hostname = info.get_property_val_str("host").and_then(crate::name::host_from_peer);
     let port = info.get_port();
     let mut addrs: Vec<SocketAddr> = info.get_addresses().iter().map(|ip| SocketAddr::new(*ip, port)).collect();
     // Prefer IPv4, then global IPv6; link-local IPv6 needs a scope id we do not have.
@@ -71,7 +113,7 @@ fn to_discovered(info: &ServiceInfo) -> Option<Discovered> {
         IpAddr::V4(_) => true,
     });
     addrs.sort_by_key(|a| a.is_ipv6());
-    Some(Discovered { name, fingerprint, addrs })
+    Some(Discovered { name, hostname, fingerprint, addrs })
 }
 
 async fn run_browse(wait: Duration, stop_on: Option<&str>) -> Result<Vec<Discovered>> {
@@ -120,5 +162,13 @@ mod tests {
     fn labels() {
         assert_eq!(label("Ofis PC (1)"), "Ofis-PC--1");
         assert_eq!(label("***"), "usbnexus");
+    }
+
+    #[test]
+    fn instances() {
+        assert_eq!(instance("WIN11-EV", "win11-ev"), "WIN11-EV");
+        assert_eq!(instance("Muhasebe", "WIN11-EV"), "Muhasebe (WIN11-EV)");
+        let long = instance(&"ş".repeat(40), "HOST");
+        assert!(long.len() <= 63 && long.starts_with('ş'));
     }
 }

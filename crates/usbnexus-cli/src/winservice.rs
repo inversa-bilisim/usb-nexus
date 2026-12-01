@@ -169,7 +169,11 @@ pub async fn install(ctx: &Ctx, opts: InstallOpts) -> Result<()> {
 
     let roles = Roles { server: !opts.no_server, client: !opts.no_client };
     let web_password = match &opts.web_password_file {
-        Some(path) => Some(read_password_file(path)?),
+        Some(path) => Some(read_text_file(path)?),
+        None => None,
+    };
+    let name = match &opts.name_file {
+        Some(path) => Some(read_text_file(path)?),
         None => None,
     };
     let setup = Setup {
@@ -182,6 +186,7 @@ pub async fn install(ctx: &Ctx, opts: InstallOpts) -> Result<()> {
         },
         web_port: opts.web_port,
         web_password,
+        name,
     };
     let exe = std::env::current_exe()?;
     let manager = ServiceManager::local_computer(
@@ -255,16 +260,16 @@ pub async fn install(ctx: &Ctx, opts: InstallOpts) -> Result<()> {
     Ok(())
 }
 
-/// Reads a password file: UTF-8, or UTF-16LE with a byte order mark (as
-/// the installer writes it); a trailing line break is ignored.
-fn read_password_file(path: &std::path::Path) -> Result<String> {
+/// Reads a file from the installer (password, name): UTF-8, or UTF-16LE with a
+/// byte order mark (as NSIS writes it); a trailing line break is ignored.
+fn read_text_file(path: &std::path::Path) -> Result<String> {
     let data = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     let text = match data.strip_prefix(&[0xFF, 0xFE]) {
         Some(utf16) => {
             let units: Vec<u16> = utf16.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-            String::from_utf16(&units).context("password file is not valid UTF-16")?
+            String::from_utf16(&units).context("file is not valid UTF-16")?
         }
-        None => String::from_utf8(data).context("password file is not valid UTF-8")?,
+        None => String::from_utf8(data).context("file is not valid UTF-8")?,
     };
     Ok(text.trim_start_matches('\u{feff}').trim_end_matches(['\r', '\n']).to_string())
 }

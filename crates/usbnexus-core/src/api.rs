@@ -101,6 +101,10 @@ pub enum Request {
     SetNetworks {
         networks: Vec<String>,
     },
+    /// Changes the name other computers see (see [`crate::name::validate`]).
+    SetName {
+        name: String,
+    },
     UpdateStatus,
     /// Looks for a new release now.
     CheckUpdates,
@@ -238,7 +242,11 @@ pub struct PairingView {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct StatusView {
+    /// The name other computers see (chosen by the user).
     pub name: String,
+    /// The operating system's computer name.
+    #[serde(default)]
+    pub hostname: String,
     /// What this computer is set up for; interfaces hide the other screens.
     #[serde(default)]
     pub roles: Roles,
@@ -251,7 +259,8 @@ pub struct StatusView {
     pub fingerprint: String,
     pub version: String,
     pub listen: String,
-    /// This computer's addresses on the local network (IPv4 first).
+    /// This computer's addresses, the most likely one first (see
+    /// [`crate::netif`]).
     #[serde(default)]
     pub addresses: Vec<String>,
     pub pairing: Option<PairingView>,
@@ -382,6 +391,9 @@ pub struct ReleaseView {
 pub struct IncomingPairView {
     pub id: u64,
     pub name: String,
+    /// The asking computer's host name (not sent by 1.0 and older).
+    #[serde(default)]
+    pub hostname: Option<String>,
     pub fingerprint: String,
     pub address: String,
     /// Shown on both computers; the user compares them before accepting.
@@ -419,6 +431,8 @@ pub enum OutgoingPairState {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct DiscoveredView {
     pub name: String,
+    #[serde(default)]
+    pub hostname: Option<String>,
     pub fingerprint: String,
     pub address: Option<String>,
     pub paired: bool,

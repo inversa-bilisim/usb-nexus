@@ -324,8 +324,8 @@ node --check apps/desktop/ui/app.js apps/desktop/ui/web.js
 - `CHANGELOG.md` holds one section per version (English, `---`, Turkish);
   `release.yml` copies the tagged version's section into the draft
   release (`name: USB Nexus vX`); a tag with `-` (v1.1.0-beta.1) is a
-  pre-release, others are releases. Pushing a `v*` tag starts it (from the
-  local dev machine push with `gh auth git-credential`, see memory); the
+  pre-release, others are releases. Pushing a `v*` tag starts it (needs
+  a token with Contents and Workflows write; `gh auth setup-git`); the
   workflow can also be run with the `tag` input. Bump `Cargo.toml` and
   `tauri.conf.json` together. macOS is not built (owner, 2026-11-30).
 - 1.0.0 (2026-12-01): first stable version (owner: "tested everywhere").
@@ -336,6 +336,9 @@ node --check apps/desktop/ui/app.js apps/desktop/ui/web.js
 2. Linux server → Windows client (usbip-win2); check the kernel-peer (PID 4) check.
 3. Windows server (VBoxUSB) → Linux client; capture, bus id, release.
 4. Device types: bulk (storage), interrupt (keyboard/mouse), isochronous (audio/camera).
+   2026-11-30: a laptop camera shared by Windows 11 works on another
+   Windows 11; on Debian 13 it attaches but shows no picture (logs of both
+   sides at debug level still to be collected).
 5. Windows installer (`setup.exe` built on Windows): service, drivers, Turkish texts.
 6. Desktop app on Windows.
 7. macOS: share a device without a macOS driver; `.pkg`, launchd, Turkish UI.

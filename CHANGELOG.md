@@ -4,6 +4,48 @@ The section for a version tag becomes the text of its GitHub release
 (`release.yml` copies it into the draft). Keep the English part first and
 the Turkish part after the `---` line of each version.
 
+## 1.1.2
+
+Upgrading keeps shared devices, paired computers and settings.
+
+- **Windows: updating from the app works.** "Install update" in the app or
+  the web interface stopped the USB Nexus service without installing
+  anything: the installer, started in the background by the service,
+  could not close the open desktop app and gave up. It now closes the app
+  itself and opens it again when the update is installed. Should an
+  installation stop half-way, the service and the app are started again,
+  so the computer keeps working with the version it had. Computers with
+  1.0.0 or 1.1.1 can update to this version from the app.
+  **If a computer was left without its service** ("The USB Nexus service
+  is not running" after updating), install this version by hand with
+  `USB.Nexus_1.1.2_x64-setup.exe` from this page, or start the service
+  again in an administrator PowerShell: `Start-Service usbnexus`.
+- Windows: the installer waits until the service has really stopped
+  before replacing its files, and the service's messages are written to
+  `service.log` in `C:\ProgramData\USB Nexus`.
+
+---
+
+Güncellemede paylaşılan cihazlar, eşleştirilmiş bilgisayarlar ve ayarlar
+korunur.
+
+- **Windows: uygulama içinden güncelleme çalışıyor.** Uygulamadaki ya da
+  web arayüzündeki "Güncellemeyi kur" düğmesi USB Nexus hizmetini
+  durduruyor, ama hiçbir şey kurmuyordu: hizmetin arka planda başlattığı
+  kurulum programı açık olan masaüstü uygulamasını kapatamayınca
+  vazgeçiyordu. Artık uygulamayı kendisi kapatıyor ve güncelleme
+  kurulunca yeniden açıyor. Kurulum yarıda kalırsa hizmet ve uygulama
+  yeniden başlatılır; bilgisayar eski sürümüyle çalışmaya devam eder.
+  1.0.0 ve 1.1.1 kullanan bilgisayarlar bu sürüme uygulama içinden
+  güncellenebilir.
+  **Güncellemeden sonra hizmeti durmuş kalan bir bilgisayar varsa**
+  ("USB Nexus hizmeti çalışmıyor"), bu sürümü bu sayfadaki
+  `USB.Nexus_1.1.2_x64-setup.exe` ile elle kurun ya da yönetici olarak
+  açılmış PowerShell'de hizmeti yeniden başlatın: `Start-Service usbnexus`.
+- Windows: kurulum programı dosyaları değiştirmeden önce hizmetin gerçekten
+  durmasını bekliyor; hizmetin mesajları `C:\ProgramData\USB Nexus`
+  içindeki `service.log` dosyasına da yazılıyor.
+
 ## 1.1.1
 
 Upgrading keeps shared devices, paired computers and settings. (1.1.0

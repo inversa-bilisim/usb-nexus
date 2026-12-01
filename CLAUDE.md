@@ -182,6 +182,18 @@ node --check apps/desktop/ui/app.js apps/desktop/ui/web.js
 - Signing: the secret key is the repository secret `MINISIGN_SECRET_KEY`
   (a copy is in `~/.config/usbnexus-release/` on the owner's dev machine);
   `release.yml` signs every asset and fails without it.
+- Windows in-app update (2026-12-01, first real use 1.0.0 → 1.1.1 failed:
+  service stopped, nothing installed): the service starts `setup.exe /S`
+  as LocalSystem in session 0, where Tauri's Restart Manager check cannot
+  close the desktop app of the user's session, so the silent installer
+  aborted right after our PREINSTALL had stopped the service. Now the
+  PREINSTALL hook runs the new exe from `$PLUGINSDIR`: `service close-app`
+  (ends `usbnexus-desktop.exe`, saves its sessions; silent only) and
+  `service stop` (waits up to 60 s); POSTINSTALL `service reopen-app`
+  (`WTSQueryUserToken` + `CreateProcessAsUserW`, `winapp.rs`);
+  `.onInstFailed` starts the service and the app again. The updater also
+  wraps the setup in `cmd /c start /wait ... & sc.exe start usbnexus`.
+  The service's console messages go to `service.log` (`ServeOpts::service`).
 - API: `update_status`, `check_updates`, `install_update`,
   `set_update_settings`, `status.update_available`. CLI: `usbnexus update
   [--check]`. Desktop: `open_url` (project pages only) for release notes.
@@ -385,6 +397,8 @@ node --check apps/desktop/ui/app.js apps/desktop/ui/web.js
 - 1.1.1 (2026-12-01): the `v1.1.0` tag exists but was never released (makensis
   stopped on `${NSD_LimitText}`, which nsDialogs lacks); 1.1.1 is the same
   version with `EM_LIMITTEXT`. Tags are not moved once pushed.
+- 1.1.2 (2026-12-01): Windows in-app update fixed (1.0.0 → 1.1.1 left the
+  service stopped; see "Updates from GitHub").
 
 ## Pending end-to-end tests (to run with real hardware)
 

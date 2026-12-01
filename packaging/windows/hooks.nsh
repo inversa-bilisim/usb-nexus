@@ -82,10 +82,28 @@ Function usbnexus_usbip_win2_install
 FunctionEnd
 
 !macro NSIS_HOOK_PREINSTALL
+  ; The new service executable, for the steps below (the installed one may
+  ; be older).
+  Call usbnexus_ExtractTool
+  ${If} ${Silent}
+    ; A silent update is started by the service: as LocalSystem, in another
+    ; session than the desktop app. Tauri's check after this hook cannot
+    ; close the app from there and would cancel the installation (1.0.0 ->
+    ; 1.1.1 left the service stopped this way). Close it here; it is opened
+    ; again after the installation (usbnexus_ReopenApp).
+    nsExec::ExecToLog '"$PLUGINSDIR\usbnexus.exe" service close-app "${MAINBINARYNAME}.exe" "$PLUGINSDIR\app-sessions"'
+  ${EndIf}
   ; An earlier version's service keeps usbnexus.exe open; stop it so the file
-  ; can be replaced. `service install` below updates and restarts it.
-  nsExec::ExecToLog 'sc.exe stop usbnexus'
-  Sleep 3000
+  ; can be replaced, waiting until it has stopped (it detaches devices
+  ; first). `service install` below updates and restarts it, and
+  ; .onInstFailed starts it again if the installation stops half-way.
+  StrCpy $UN_ServiceStopped 1
+  nsExec::ExecToLog '"$PLUGINSDIR\usbnexus.exe" service stop'
+  Pop $0
+  ${If} $0 != 0
+    nsExec::ExecToLog 'sc.exe stop usbnexus'
+    Sleep 3000
+  ${EndIf}
   ; The service loads the VBoxUSBMon kernel driver straight from
   ; $INSTDIR\drivers, which keeps VBoxUSBMon.sys locked. With our service
   ; stopped nobody holds it open, so it can be unloaded (this fails
@@ -97,6 +115,7 @@ FunctionEnd
 !macro NSIS_HOOK_POSTINSTALL
   ; Service, roles, web interface and usbip-win2 (usbnexus-pages.nsh).
   Call usbnexus_Configure
+  Call usbnexus_ReopenApp
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL

@@ -32,6 +32,8 @@ Var UN_UsbipNeed
 ; Whether a web password is already set (upgrades may keep it).
 Var UN_HasPw
 Var UN_PortOk
+; Whether the installation stopped the service (NSIS_HOOK_PREINSTALL).
+Var UN_ServiceStopped
 
 Var UN_NameBox
 Var UN_ServerBox
@@ -363,5 +365,25 @@ Function usbnexus_FinishLeave
     ${Else}
       nsis_tauri_utils::RunAsUser "$WINDIR\explorer.exe" "$0"
     ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+; ------------------------------------------------------- silent updates
+
+; Opens the desktop app again where NSIS_HOOK_PREINSTALL closed it (silent
+; installations only; the list is empty or missing otherwise).
+Function usbnexus_ReopenApp
+  ${If} ${Silent}
+    nsExec::ExecToLog '"$PLUGINSDIR\usbnexus.exe" service reopen-app "$PLUGINSDIR\app-sessions" "$INSTDIR\${MAINBINARYNAME}.exe"'
+  ${EndIf}
+FunctionEnd
+
+; The installation stopped half-way (Abort, or a file that could not be
+; written): bring back the service and the app, so the computer keeps
+; working with the version it had.
+Function .onInstFailed
+  ${If} $UN_ServiceStopped == 1
+    nsExec::ExecToLog 'sc.exe start usbnexus'
+    Call usbnexus_ReopenApp
   ${EndIf}
 FunctionEnd

@@ -212,7 +212,9 @@ pub async fn install(ctx: &Ctx, opts: InstallOpts) -> Result<()> {
         ServiceAccess::CHANGE_CONFIG | ServiceAccess::START | ServiceAccess::STOP | ServiceAccess::QUERY_STATUS;
     let existing = manager.open_service(SERVICE_NAME, access).ok();
     if let Some(service) = &existing {
-        stop_and_wait(service)?;
+        if !stop_and_wait(service, STOP_TIMEOUT)? {
+            tracing::warn!("the service has not stopped within {} s", STOP_TIMEOUT.as_secs());
+        }
     }
     apply_setup(&ctx.dir, setup)?;
     if roles.server {
@@ -254,7 +256,7 @@ pub async fn install(ctx: &Ctx, opts: InstallOpts) -> Result<()> {
         ])
         .output();
 
-    service.start(&[] as &[&OsStr]).context("starting the service")?;
+    start_and_retry(&service)?;
     wait_until_answering(ctx).await;
     println!("{}", t!("service-installed"));
     Ok(())
@@ -287,16 +289,58 @@ async fn wait_until_answering(ctx: &Ctx) {
     tracing::warn!("the service did not answer within 30 s");
 }
 
-/// Stops a running service and waits (up to 5 s) until it has stopped.
-fn stop_and_wait(service: &windows_service::service::Service) -> Result<()> {
+/// How long stopping may take: the service detaches the devices it uses and
+/// ends the sessions of the devices it shares first.
+const STOP_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Stops a running service and waits (up to `timeout`) until it has
+/// stopped; returns whether it has.
+fn stop_and_wait(service: &windows_service::service::Service, timeout: Duration) -> Result<bool> {
+    let deadline = std::time::Instant::now() + timeout;
     if service.query_status()?.current_state != ServiceState::Stopped {
         let _ = service.stop();
-        for _ in 0..50 {
-            if service.query_status()?.current_state == ServiceState::Stopped {
-                break;
+        while service.query_status()?.current_state != ServiceState::Stopped {
+            if std::time::Instant::now() >= deadline {
+                return Ok(false);
             }
-            std::thread::sleep(Duration::from_millis(100));
+            std::thread::sleep(Duration::from_millis(200));
         }
+    }
+    Ok(true)
+}
+
+/// Starts the service; while an earlier instance is still stopping, the
+/// service manager refuses, so it is tried again for up to 30 s.
+fn start_and_retry(service: &windows_service::service::Service) -> Result<()> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        match service.query_status()?.current_state {
+            ServiceState::Running | ServiceState::StartPending => return Ok(()),
+            ServiceState::Stopped => match service.start(&[] as &[&OsStr]) {
+                Ok(()) => return Ok(()),
+                Err(e) if std::time::Instant::now() >= deadline => {
+                    return Err(e).context("starting the service");
+                }
+                Err(_) => {}
+            },
+            _ if std::time::Instant::now() >= deadline => bail!("the service is still stopping"),
+            _ => {}
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+/// `usbnexus service stop`: stops the service and waits until it has
+/// stopped (the installer runs it before replacing the files). Nothing to
+/// do when it is not installed.
+pub fn stop() -> Result<()> {
+    let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
+        .context("opening the service manager (run as administrator)")?;
+    let Ok(service) = manager.open_service(SERVICE_NAME, ServiceAccess::QUERY_STATUS | ServiceAccess::STOP) else {
+        return Ok(());
+    };
+    if !stop_and_wait(&service, STOP_TIMEOUT)? {
+        bail!("the service has not stopped within {} s", STOP_TIMEOUT.as_secs());
     }
     Ok(())
 }
@@ -310,7 +354,7 @@ pub fn uninstall(ctx: &Ctx) -> Result<()> {
     let service = manager
         .open_service(SERVICE_NAME, ServiceAccess::QUERY_STATUS | ServiceAccess::STOP | ServiceAccess::DELETE)
         .context("opening the service")?;
-    stop_and_wait(&service)?;
+    stop_and_wait(&service, STOP_TIMEOUT)?;
     service.delete().context("deleting the service")?;
     uninstall_drivers(&manager);
     let _ = std::process::Command::new("netsh")

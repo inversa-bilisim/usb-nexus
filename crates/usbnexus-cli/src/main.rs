@@ -9,6 +9,8 @@
 
 mod ui;
 #[cfg(windows)]
+mod winapp;
+#[cfg(windows)]
 mod winservice;
 
 use std::io::Write;
@@ -58,6 +60,10 @@ struct ServeOpts {
     /// Simulated devices, for trying the interface without hardware.
     #[arg(long, hide = true)]
     demo: bool,
+    /// Started by the Windows service manager: messages go to the log
+    /// (there is no console).
+    #[arg(skip)]
+    service: bool,
 }
 
 impl ServeOpts {
@@ -71,6 +77,7 @@ impl ServeOpts {
             no_mdns: false,
             allow_all_users: false,
             demo: false,
+            service: true,
         }
     }
 }
@@ -80,9 +87,24 @@ impl ServeOpts {
 enum ServiceCmd {
     Install(InstallOpts),
     Uninstall,
+    /// Stop the service and wait until it has stopped.
+    Stop,
     /// Entry point for the Windows service manager.
     #[command(hide = true)]
     Run,
+    /// Ends every running NAME (the desktop app) and writes the sessions it
+    /// ran in to FILE (installer, before a silent update).
+    #[command(hide = true)]
+    CloseApp {
+        name: String,
+        file: PathBuf,
+    },
+    /// Starts APP again in each session listed in FILE (installer).
+    #[command(hide = true)]
+    ReopenApp {
+        file: PathBuf,
+        app: PathBuf,
+    },
 }
 
 /// Settings the installer passes to `service install`; omitted web options
@@ -394,6 +416,12 @@ async fn run(ctx: &Ctx, cmd: Cmd) -> Result<()> {
         #[cfg(windows)]
         Cmd::Service { action: ServiceCmd::Uninstall } => winservice::uninstall(ctx),
         #[cfg(windows)]
+        Cmd::Service { action: ServiceCmd::Stop } => winservice::stop(),
+        #[cfg(windows)]
+        Cmd::Service { action: ServiceCmd::CloseApp { name, file } } => winapp::close(&name, &file),
+        #[cfg(windows)]
+        Cmd::Service { action: ServiceCmd::ReopenApp { file, app } } => winapp::reopen(&file, &app),
+        #[cfg(windows)]
         Cmd::Service { action: ServiceCmd::Run } => unreachable!("handled in main"),
         Cmd::Pin { seconds } => pin(ctx, seconds).await,
         Cmd::Local => local(),
@@ -637,17 +665,21 @@ async fn run_daemon(ctx: &Ctx, opts: ServeOpts, stop: impl std::future::Future<O
     use usbnexus_core::server::ServerEvent;
 
     let (host, import) = backends_for(opts.demo, usbnexus_core::daemon::saved_roles(&ctx.dir))?;
+    let service = opts.service;
+    let say = move |message: String| {
+        if service {
+            tracing::info!("{message}");
+        } else {
+            println!("{message}");
+        }
+    };
     let label = |u: &usbnexus_core::server::DeviceUse| u.device_name.clone().unwrap_or_else(|| u.device.clone());
     let events = Arc::new(move |ev: ServerEvent| match ev {
-        ServerEvent::Paired { name, .. } => println!("{}", t!("serve-paired", name = name)),
-        ServerEvent::PairingFailed { addr, .. } => {
-            println!("{}", t!("serve-pairing-failed", addr = addr.to_string()))
-        }
-        ServerEvent::Exported(u) => println!("{}", t!("serve-exported", busid = label(&u), client = u.client)),
-        ServerEvent::Released { usage: u, .. } => {
-            println!("{}", t!("serve-released", busid = label(&u), client = u.client))
-        }
-        ServerEvent::Denied(u) => println!("{}", t!("serve-denied", busid = label(&u), client = u.client)),
+        ServerEvent::Paired { name, .. } => say(t!("serve-paired", name = name)),
+        ServerEvent::PairingFailed { addr, .. } => say(t!("serve-pairing-failed", addr = addr.to_string())),
+        ServerEvent::Exported(u) => say(t!("serve-exported", busid = label(&u), client = u.client)),
+        ServerEvent::Released { usage: u, .. } => say(t!("serve-released", busid = label(&u), client = u.client)),
+        ServerEvent::Denied(u) => say(t!("serve-denied", busid = label(&u), client = u.client)),
     });
     let d = Daemon::start(DaemonOptions {
         state_dir: ctx.dir.clone(),
@@ -687,8 +719,8 @@ async fn run_daemon(ctx: &Ctx, opts: ServeOpts, stop: impl std::future::Future<O
     }
     let _api = serve_api(ctx, &opts, d.clone())?;
 
-    println!("{}", t!("serve-started", name = ctx.name.as_str(), addr = opts.listen.as_str()));
-    println!("{}", t!("serve-fingerprint", fp = short_fingerprint(d.server().fingerprint())));
+    say(t!("serve-started", name = ctx.name.as_str(), addr = opts.listen.as_str()));
+    say(t!("serve-fingerprint", fp = short_fingerprint(d.server().fingerprint())));
     let shared: Vec<Vec<String>> = match d.handle(Request::LocalDevices).await {
         Response::Ok { data } => serde_json::from_value::<Vec<usbnexus_core::api::LocalDeviceView>>(data)
             .unwrap_or_default()
@@ -704,7 +736,13 @@ async fn run_daemon(ctx: &Ctx, opts: ServeOpts, stop: impl std::future::Future<O
             .collect(),
         Response::Error { .. } => vec![],
     };
-    if shared.is_empty() {
+    if service {
+        // The table and the hint are for a console.
+        if !shared.is_empty() {
+            let shared: Vec<String> = shared.into_iter().map(|row| row.join(" ")).collect();
+            say(format!("{} {}", t!("serve-exporting"), shared.join(", ")));
+        }
+    } else if shared.is_empty() {
         println!("{}", t!("serve-no-exports"));
     } else {
         println!("{}", t!("serve-exporting"));
@@ -717,7 +755,7 @@ async fn run_daemon(ctx: &Ctx, opts: ServeOpts, stop: impl std::future::Future<O
     }
 
     stop.await;
-    println!("{}", t!("serve-stopping"));
+    say(t!("serve-stopping"));
     d.shutdown();
     Ok(())
 }

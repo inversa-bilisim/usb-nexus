@@ -276,8 +276,12 @@ fn install_windows(files: &[PathBuf]) -> Result<()> {
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
     const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
     let setup = files.first().ok_or_else(|| anyhow!("no setup program"))?;
-    // Silent: keeps the remembered roles and the web settings.
-    let spawn = |flags| std::process::Command::new(setup).arg("/S").creation_flags(flags).spawn();
+    // Silent: keeps the remembered roles and the web settings. The installer
+    // stops this service and starts the new one; should it stop half-way,
+    // the service is started again once it has ended (`sc start` does
+    // nothing when it already runs). `cmd /s` drops the outer quotes.
+    let line = format!("/d /s /c \"start \"\" /wait \"{}\" /S & sc.exe start usbnexus\"", setup.display());
+    let spawn = |flags| std::process::Command::new("cmd.exe").raw_arg(&line).creation_flags(flags).spawn();
     spawn(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB)
         .or_else(|_| spawn(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP))
         .with_context(|| format!("starting {}", setup.display()))?;

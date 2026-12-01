@@ -30,6 +30,14 @@ libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 windows-service = "0.8"
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Environment",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Threading",
+] }
 
 # The single RPM (service, command line tool and desktop app), built by
 # `cargo generate-rpm -p crates/usbnexus-cli` after the release build of the

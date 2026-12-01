@@ -66,11 +66,12 @@ assets = [
     { source = "../../packaging/linux/usbnexus.service", dest = "/usr/lib/systemd/system/usbnexus.service", mode = "644" },
     { source = "../../packaging/linux/usbnexus.sysusers", dest = "/usr/lib/sysusers.d/usbnexus.conf", mode = "644" },
     { source = "../../LICENSE", dest = "/usr/share/licenses/usbnexus/LICENSE", mode = "644", doc = true },
-    # The desktop app, as Tauri put it into the .deb.
+    # The desktop app, as Tauri put it into the .deb. (tauri-cli 2.13 also
+    # added a GStreamer plugin for media, which the app does not play; the
+    # release builds with 2.12.0, which leaves it out.)
     { source = "../../target/rpm-root/usr/bin/usbnexus-desktop", dest = "/usr/bin/usbnexus-desktop", mode = "755" },
     { source = "../../target/rpm-root/usr/share/applications/USB Nexus.desktop", dest = "/usr/share/applications/USB Nexus.desktop", mode = "644" },
     { source = "../../target/rpm-root/usr/share/icons/hicolor/*/apps/usbnexus-desktop.png", dest = "/usr/share/icons/hicolor/", mode = "644" },
-    { source = "../../target/rpm-root/usr/lib/USB Nexus/gstreamer-1.0/*", dest = "/usr/lib/USB Nexus/gstreamer-1.0/", mode = "755" },
 ]
 
 [package.metadata.generate-rpm.requires]

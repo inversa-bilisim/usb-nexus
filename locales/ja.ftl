@@ -486,3 +486,18 @@ gui-update-prereleases = テスト版も表示
 gui-update-banner = USB Nexus { $version } が利用できます。
 gui-badge-everyone = 全員
 gui-badge-computers = { $count } 台
+
+## Other networks
+
+gui-networks-title = その他のネットワーク
+gui-networks-body = このコンピューターと同じネットワーク上のコンピューターは自動的に見つかります。ルーターやファイアウォールの向こうなど、到達できる別のネットワークのアドレス範囲を追加すると、そこにあるコンピューターも見つけられます。
+gui-networks-block = アドレス範囲
+gui-networks-note = 例：192.168.12.0/24（最大 1024 アドレス）または単一のアドレス。USB Nexus に TCP ポート 3241 で到達できる必要があります。
+gui-networks-scanned = ほかにも検索中：{ $networks }
+gui-networks-hint = 別のネットワーク（ルーターの向こう）のコンピューターは、設定 → その他のネットワーク でアドレス範囲を追加すると見つかります。
+err-invalid-network = 192.168.12.0/24 のようなアドレス範囲（最大 /22、1024 アドレス）または単一の IPv4 アドレスを入力してください。
+cmd-networks-about = ローカルネットワーク以外に検索するアドレス範囲を表示または設定します。
+arg-blocks = 検索するアドレス範囲（例：192.168.12.0/24、一覧を置き換えます）。
+arg-clear = 再びローカルネットワークだけを検索します。
+networks-none = ローカルネットワークだけを検索します。
+networks-header = ほかに検索するネットワーク：

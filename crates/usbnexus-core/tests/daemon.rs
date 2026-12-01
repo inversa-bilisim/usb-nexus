@@ -269,3 +269,21 @@ async fn pairing_by_approval_through_the_api() {
     let peers: PeersView = call(&a, Request::Peers).await;
     assert!(peers.blocked.is_empty());
 }
+
+#[tokio::test]
+async fn other_networks_are_kept_in_canonical_form() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = node(dir.path(), "office").await;
+    let list: Vec<String> = call(
+        &a,
+        Request::SetNetworks { networks: vec!["192.168.12.7/24".into(), "192.168.12.0/24".into(), "10.0.0.9".into()] },
+    )
+    .await;
+    assert_eq!(list, ["192.168.12.0/24", "10.0.0.9"]);
+    let status: StatusView = call(&a, Request::Status).await;
+    assert_eq!(status.networks, list);
+    let e = api::call::<Vec<String>>(&a.socket, &Request::SetNetworks { networks: vec!["10.0.0.0/16".into()] })
+        .await
+        .unwrap_err();
+    assert_eq!(e.downcast_ref::<api::ApiError>().unwrap().code, "invalid_network", "too large");
+}

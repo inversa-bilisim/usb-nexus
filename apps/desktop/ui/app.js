@@ -710,6 +710,13 @@ async function pageNetwork() {
     list(pairedRows, t("gui-no-paired-yet")),
     h("h2", { class: "section-title" }, t("gui-found-section"), discovering ? h("span", { class: "badge busy" }, t("gui-searching")) : null),
     list(foundRows, lastDiscovery === null ? t("gui-searching") : t("gui-none-found")),
+    h(
+      "p",
+      { class: "note muted" },
+      state.status && (state.status.networks || []).length
+        ? t("gui-networks-scanned", { networks: state.status.networks.join(", ") })
+        : t("gui-networks-hint"),
+    ),
     blockedRows.length ? [h("h2", { class: "section-title" }, t("gui-blocked-section")), list(blockedRows, "")] : null,
   );
   const selected = paired.find((p) => p.fingerprint === state.selected);
@@ -1340,7 +1347,52 @@ async function pageSettings() {
   const web = await webCard();
   const startup = await startupCard();
   const updates = await updateCard();
-  return [pageHead(t("gui-settings-title"), null), updates, rolesForm(r), web, startup, retentionForm];
+  return [pageHead(t("gui-settings-title"), null), updates, networksCard(status), rolesForm(r), web, startup, retentionForm];
+}
+
+// Address blocks scanned besides the local network (mDNS does not cross
+// routers), e.g. a second network behind a firewall.
+function networksCard(status) {
+  const networks = status.networks || [];
+  const errorEl = h("div", { class: "form-error", role: "alert" });
+  const save = async (next) => {
+    errorEl.textContent = "";
+    try {
+      await api("set_networks", { networks: next });
+    } catch (err) {
+      if (!(err instanceof ServiceDown)) errorEl.textContent = errorText(err);
+      return;
+    }
+    lastDiscoveryAt = 0;
+    state.status = await api("status");
+    await render();
+  };
+  const input = h("input", { type: "text", placeholder: "192.168.12.0/24", autocomplete: "off", required: true });
+  const rows = networks.map((n) =>
+    h(
+      "div",
+      { class: "row compact" },
+      h("div", { class: "tile" }, icon("network")),
+      h("div", { class: "row-body" }, h("div", { class: "row-title mono" }, n)),
+      h("div", { class: "row-end" }, h("button", { class: "btn small danger", onclick: () => save(networks.filter((x) => x !== n)) }, t("gui-remove"))),
+    ),
+  );
+  return h(
+    "form",
+    {
+      class: "card",
+      onsubmit: (e) => {
+        e.preventDefault();
+        save([...networks, input.value.trim()]);
+      },
+    },
+    h("h2", {}, t("gui-networks-title")),
+    h("p", {}, t("gui-networks-body")),
+    rows.length ? list(rows, "") : null,
+    h("div", { class: "inline-add" }, h("label", { class: "field" }, t("gui-networks-block"), input), h("button", { class: "btn primary", type: "submit" }, icon("plus"), t("gui-add"))),
+    h("p", { class: "note muted" }, t("gui-networks-note")),
+    errorEl,
+  );
 }
 
 // ---------------------------------------------------------------- updates

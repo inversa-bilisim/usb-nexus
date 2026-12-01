@@ -96,6 +96,11 @@ pub enum Request {
     Unblock {
         fingerprint: String,
     },
+    /// Address blocks to scan besides the local network (mDNS), e.g.
+    /// `192.168.12.0/24`; replaces the list.
+    SetNetworks {
+        networks: Vec<String>,
+    },
     UpdateStatus,
     /// Looks for a new release now.
     CheckUpdates,
@@ -256,6 +261,9 @@ pub struct StatusView {
     /// Version of a newer release, when one was found.
     #[serde(default)]
     pub update_available: Option<String>,
+    /// Address blocks scanned besides the local network.
+    #[serde(default)]
+    pub networks: Vec<String>,
     /// How much the service logs (`info`, `debug`, `trace`).
     #[serde(default = "default_log_level")]
     pub log_level: String,

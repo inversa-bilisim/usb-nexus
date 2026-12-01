@@ -486,3 +486,18 @@ gui-update-prereleases = 同时提供测试版本
 gui-update-banner = USB Nexus { $version } 可用。
 gui-badge-everyone = 所有人
 gui-badge-computers = { $count } 台计算机
+
+## Other networks
+
+gui-networks-title = 其他网络
+gui-networks-body = 与本机处于同一网络的计算机会被自动找到。添加可访问的其他网络（例如路由器或防火墙后面）的地址段，也能找到那里的计算机。
+gui-networks-block = 地址段
+gui-networks-note = 例如 192.168.12.0/24（最多 1024 个地址）或单个地址。必须能通过 TCP 端口 3241 访问 USB Nexus。
+gui-networks-scanned = 同时搜索：{ $networks }
+gui-networks-hint = 在“设置 → 其他网络”中添加地址段，即可找到其他网络（路由器后面）中的计算机。
+err-invalid-network = 请输入地址段，例如 192.168.12.0/24（最多 /22，1024 个地址），或单个 IPv4 地址。
+cmd-networks-about = 显示或设置除本地网络外要搜索的地址段。
+arg-blocks = 要搜索的地址段，例如 192.168.12.0/24（替换列表）。
+arg-clear = 重新只搜索本地网络。
+networks-none = 只搜索本地网络。
+networks-header = 同时搜索的网络：

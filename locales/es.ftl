@@ -486,3 +486,18 @@ gui-update-prereleases = Ofrecer también versiones de prueba
 gui-update-banner = USB Nexus { $version } está disponible.
 gui-badge-everyone = Todos
 gui-badge-computers = { $count } elegidos
+
+## Other networks
+
+gui-networks-title = Otras redes
+gui-networks-body = Los equipos de la propia red de este equipo se encuentran solos. Añada los bloques de direcciones de otras redes accesibles (por ejemplo, detrás de un router o cortafuegos) para encontrar equipos también allí.
+gui-networks-block = Bloque de direcciones
+gui-networks-note = Por ejemplo 192.168.12.0/24 (como máximo 1024 direcciones) o una sola dirección. USB Nexus debe ser accesible por el puerto TCP 3241.
+gui-networks-scanned = También se busca en: { $networks }
+gui-networks-hint = Los equipos de otras redes (detrás de un router) se encuentran añadiendo su bloque de direcciones en Configuración → Otras redes.
+err-invalid-network = Introduzca un bloque de direcciones como 192.168.12.0/24 (como máximo /22, 1024 direcciones) o una sola dirección IPv4.
+cmd-networks-about = Mostrar o establecer los bloques de direcciones que se buscan además de la red local.
+arg-blocks = Bloques de direcciones a buscar, p. ej. 192.168.12.0/24 (sustituye la lista).
+arg-clear = Volver a buscar solo en la red local.
+networks-none = Solo se busca en la red local.
+networks-header = Otras redes en las que se busca:

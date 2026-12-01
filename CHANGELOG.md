@@ -28,6 +28,11 @@ and settings.
   first-run question are gone; a "restricted" setting of 0.1.x is kept
   device by device. Devices a computer may not use are not offered to it.
   Command line: `usbnexus access` replaces `usbnexus policy`.
+- **Other networks.** Computers behind a router or firewall (for example
+  two networks joined by OPNsense) are found by adding their address
+  block, e.g. `192.168.12.0/24`, in Settings → Other networks
+  (`usbnexus networks`); paired computers that changed address are found
+  there again.
 - **Updates from GitHub.** The service looks for a new version once a day
   (can be turned off) and installs it with one click after checking its
   signature. Command line: `usbnexus update`.
@@ -69,6 +74,11 @@ bilgisayarlar ve ayarlar korunur.
   ilk açılış sorusu kalktı; 0.1.x'teki "kısıtlı" ayar cihaz cihaz korunur.
   Bir bilgisayarın kullanamayacağı cihazlar ona gösterilmez. Komut
   satırında `usbnexus policy` yerine `usbnexus access` var.
+- **Diğer ağlar.** Bir yönlendirici ya da güvenlik duvarı arkasındaki
+  bilgisayarlar (örneğin OPNsense ile birleştirilmiş iki ağ), IP blokları
+  (ör. `192.168.12.0/24`) Ayarlar → Diğer ağlar bölümüne eklenerek bulunur
+  (`usbnexus networks`); adresi değişen eşleştirilmiş bilgisayarlar da
+  orada yeniden bulunur.
 - **GitHub'dan güncelleme.** Hizmet günde bir kez yeni sürüm arar
   (kapatılabilir) ve imzasını doğruladıktan sonra tek tıkla kurar. Komut
   satırı: `usbnexus update`.

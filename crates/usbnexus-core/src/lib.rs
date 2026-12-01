@@ -28,6 +28,7 @@ pub mod handover;
 pub mod identity;
 pub mod pairing;
 pub mod relay;
+pub mod scan;
 pub mod server;
 pub mod tls;
 pub mod trust;

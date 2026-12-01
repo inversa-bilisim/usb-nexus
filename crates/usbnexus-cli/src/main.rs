@@ -191,6 +191,12 @@ enum Cmd {
         #[arg(long, requires = "shared_device", num_args = 1..)]
         only: Vec<String>,
     },
+    /// Show or set the address blocks scanned besides the local network.
+    Networks {
+        blocks: Vec<String>,
+        #[arg(long, conflicts_with = "blocks")]
+        clear: bool,
+    },
     /// Look for a new release and install it.
     Update {
         #[arg(long)]
@@ -390,6 +396,7 @@ async fn run(ctx: &Ctx, cmd: Cmd) -> Result<()> {
         Cmd::Access { shared_device, everyone, only } => access_cmd(ctx, shared_device, everyone, only).await,
         Cmd::Log { level } => log_cmd(ctx, level).await,
         Cmd::Update { check } => update_cmd(ctx, check).await,
+        Cmd::Networks { blocks, clear } => networks_cmd(ctx, blocks, clear).await,
         Cmd::History { csv, limit } => history(ctx, csv, limit).await,
         Cmd::Forget { peer } => forget(ctx, &peer),
         Cmd::Api { request } => {
@@ -793,21 +800,38 @@ fn local() -> Result<()> {
 }
 
 async fn discover(ctx: &Ctx, timeout: u64) -> Result<()> {
+    use usbnexus_core::api::{self, DiscoveredView, Request};
     println!("{}", t!("discover-searching"));
-    let found = discovery::browse(Duration::from_secs(timeout)).await?;
+    // The running service also scans the other networks it was given;
+    // without it, the local network only.
+    let found: Vec<DiscoveredView> = match api::call(&ctx.socket, &Request::Discover { seconds: timeout }).await {
+        Ok(found) => found,
+        Err(_) => {
+            let trust = ctx.servers()?;
+            discovery::browse(Duration::from_secs(timeout))
+                .await?
+                .into_iter()
+                .map(|d| DiscoveredView {
+                    paired: trust.is_trusted(&d.fingerprint),
+                    address: d.addrs.first().map(|a| a.to_string()),
+                    name: d.name,
+                    fingerprint: d.fingerprint,
+                })
+                .collect()
+        }
+    };
     if found.is_empty() {
         println!("{}", t!("discover-none"));
         return Ok(());
     }
-    let trust = ctx.servers()?;
     let rows: Vec<Vec<String>> = found
         .into_iter()
         .map(|d| {
             vec![
                 d.name,
                 short_fingerprint(&d.fingerprint),
-                d.addrs.first().map(|a| a.to_string()).unwrap_or_default(),
-                if trust.is_trusted(&d.fingerprint) { t!("yes") } else { t!("no") },
+                d.address.unwrap_or_default(),
+                if d.paired { t!("yes") } else { t!("no") },
             ]
         })
         .collect();
@@ -1150,6 +1174,25 @@ async fn access_cmd(ctx: &Ctx, device: Option<String>, everyone: bool, only: Vec
         return Ok(());
     }
     ui::table(&[t!("col-product"), t!("col-device-id"), t!("col-access")], &rows);
+    Ok(())
+}
+
+/// Shows the other networks the service scans, or replaces them.
+async fn networks_cmd(ctx: &Ctx, blocks: Vec<String>, clear: bool) -> Result<()> {
+    use usbnexus_core::api::{self, Request, StatusView};
+    let list: Vec<String> = if clear || !blocks.is_empty() {
+        api::call(&ctx.socket, &Request::SetNetworks { networks: blocks }).await?
+    } else {
+        api::call::<StatusView>(&ctx.socket, &Request::Status).await?.networks
+    };
+    if list.is_empty() {
+        println!("{}", t!("networks-none"));
+    } else {
+        println!("{}", t!("networks-header"));
+        for n in list {
+            println!("  {n}");
+        }
+    }
     Ok(())
 }
 

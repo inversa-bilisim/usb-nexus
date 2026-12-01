@@ -98,6 +98,9 @@ struct Config {
     log_level: Option<String>,
     #[serde(default)]
     updates: UpdateSettings,
+    /// Address blocks to scan besides the local network (mDNS).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    networks: Vec<String>,
 }
 
 impl Default for Config {
@@ -111,6 +114,7 @@ impl Default for Config {
             roles: None,
             log_level: None,
             updates: UpdateSettings::default(),
+            networks: vec![],
         }
     }
 }
@@ -1088,11 +1092,12 @@ impl Daemon {
             Request::Status => {
                 // One lock: a guard taken inside the struct expression lives
                 // until its end, so locking twice there would deadlock.
-                let (roles, log_level) = {
+                let (roles, log_level, networks) = {
                     let config = inner.config.lock().unwrap();
                     (
                         config.roles.unwrap_or_default(),
                         config.log_level.clone().unwrap_or_else(crate::api::default_log_level),
+                        config.networks.clone(),
                     )
                 };
                 let check = inner.setup_check.lock().unwrap().clone();
@@ -1111,6 +1116,7 @@ impl Daemon {
                         .pairing()
                         .map(|(pin, left)| PairingView { pin, remaining_secs: left.as_secs() }),
                     update_available: inner.update.lock().unwrap().latest.as_ref().map(|r| r.version.clone()),
+                    networks,
                     pair_requests: inner
                         .server
                         .pair_requests()
@@ -1195,7 +1201,31 @@ impl Daemon {
                 ok(())
             }
             Request::Discover { seconds } => {
-                let found = discovery::browse(Duration::from_secs(seconds.clamp(1, 15))).await?;
+                // The local network via mDNS, other networks by probing.
+                let networks = inner.config.lock().unwrap().networks.clone();
+                let (local, scanned) = tokio::join!(
+                    discovery::browse(Duration::from_secs(seconds.clamp(1, 15))),
+                    crate::scan::scan(&inner.client, &networks, crate::DEFAULT_PORT)
+                );
+                let mut found = match local {
+                    Ok(f) => f,
+                    Err(e) if !networks.is_empty() => {
+                        debug!("mDNS unavailable: {e:#}");
+                        vec![]
+                    }
+                    Err(e) => return Err(e),
+                };
+                for d in scanned {
+                    // A paired computer that moved is found at its new address.
+                    if let Some(addr) = d.addrs.first() {
+                        if inner.client.trust.is_trusted(&d.fingerprint) {
+                            let _ = inner.client.trust.set_last_addr(&d.fingerprint, &addr.to_string());
+                        }
+                    }
+                    if !found.iter().any(|f| f.fingerprint == d.fingerprint) {
+                        found.push(d);
+                    }
+                }
                 let views: Vec<DiscoveredView> = found
                     .into_iter()
                     .filter(|d| d.fingerprint != inner.fingerprint)
@@ -1274,6 +1304,18 @@ impl Daemon {
             Request::Unblock { fingerprint } => {
                 inner.blocked.remove(&fingerprint)?;
                 ok(())
+            }
+            Request::SetNetworks { networks } => {
+                let mut list = vec![];
+                for n in &networks {
+                    let n = crate::scan::normalize(n)?;
+                    if !list.contains(&n) {
+                        list.push(n);
+                    }
+                }
+                inner.config.lock().unwrap().networks = list.clone();
+                self.save()?;
+                ok(list)
             }
             Request::UpdateStatus => ok(self.update_view()),
             Request::CheckUpdates => {

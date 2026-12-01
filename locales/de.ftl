@@ -486,3 +486,18 @@ gui-update-prereleases = Auch Testversionen anbieten
 gui-update-banner = USB Nexus { $version } ist verfügbar.
 gui-badge-everyone = Alle
 gui-badge-computers = { $count } ausgewählt
+
+## Other networks
+
+gui-networks-title = Weitere Netzwerke
+gui-networks-body = Computer im eigenen Netzwerk dieses Computers werden von selbst gefunden. Fügen Sie die Adressbereiche erreichbarer anderer Netzwerke hinzu (z. B. hinter einem Router oder einer Firewall), um auch dort Computer zu finden.
+gui-networks-block = Adressbereich
+gui-networks-note = Zum Beispiel 192.168.12.0/24 (höchstens 1024 Adressen) oder eine einzelne Adresse. USB Nexus muss über TCP-Port 3241 erreichbar sein.
+gui-networks-scanned = Zusätzlich durchsucht: { $networks }
+gui-networks-hint = Computer in anderen Netzwerken (hinter einem Router) werden gefunden, wenn Sie ihren Adressbereich unter Einstellungen → Weitere Netzwerke hinzufügen.
+err-invalid-network = Geben Sie einen Adressbereich wie 192.168.12.0/24 (höchstens /22, 1024 Adressen) oder eine einzelne IPv4-Adresse ein.
+cmd-networks-about = Die außer dem lokalen Netzwerk durchsuchten Adressbereiche anzeigen oder festlegen.
+arg-blocks = Zu durchsuchende Adressbereiche, z. B. 192.168.12.0/24 (ersetzt die Liste).
+arg-clear = Wieder nur das lokale Netzwerk durchsuchen.
+networks-none = Nur das lokale Netzwerk wird durchsucht.
+networks-header = Zusätzlich durchsuchte Netzwerke:

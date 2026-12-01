@@ -183,6 +183,13 @@ sudo usbnexus list office-pc                # lists shared devices
 sudo usbnexus attach office-pc 1-2          # attaches the device; reconnects by itself
 ```
 
+Computers on other networks that can be reached (for example behind a router or firewall) are not
+found by mDNS; add their address blocks in Settings → Other networks, or:
+
+```sh
+sudo usbnexus networks 192.168.12.0/24     # also search this block (at most /22); --clear to stop
+```
+
 The connection is encrypted with TLS 1.3. Both sides verify each other with the certificate
 fingerprint recorded during pairing. When the server's IP address changes, the client finds it
 again on the local network (mDNS) by its fingerprint.

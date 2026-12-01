@@ -483,3 +483,18 @@ gui-update-prereleases = Deneme sürümlerini de göster
 gui-update-banner = USB Nexus { $version } hazır.
 gui-badge-everyone = Herkes
 gui-badge-computers = { $count } bilgisayar
+
+## Other networks
+
+gui-networks-title = Diğer ağlar
+gui-networks-body = Bu bilgisayarın kendi ağındaki bilgisayarlar kendiliğinden bulunur. Ulaşılabilen başka ağlardaki (örneğin bir yönlendirici ya da güvenlik duvarı arkasındaki) bilgisayarları da bulmak için o ağların IP bloklarını ekleyin.
+gui-networks-block = IP bloğu
+gui-networks-note = Örneğin 192.168.12.0/24 (en fazla 1024 adres) ya da tek bir adres. USB Nexus'a TCP 3241 portundan ulaşılabilmelidir.
+gui-networks-scanned = Ayrıca taranıyor: { $networks }
+gui-networks-hint = Başka ağlardaki (yönlendirici arkasındaki) bilgisayarları bulmak için IP bloklarını Ayarlar → Diğer ağlar bölümüne ekleyin.
+err-invalid-network = 192.168.12.0/24 gibi bir IP bloğu (en fazla /22, 1024 adres) ya da tek bir IPv4 adresi girin.
+cmd-networks-about = Yerel ağın dışında taranan IP bloklarını göster veya ayarla.
+arg-blocks = Taranacak IP blokları, ör. 192.168.12.0/24 (listenin yerine geçer).
+arg-clear = Yeniden yalnızca yerel ağı tara.
+networks-none = Yalnızca yerel ağda aranıyor.
+networks-header = Ayrıca aranan ağlar:

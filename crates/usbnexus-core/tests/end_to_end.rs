@@ -539,3 +539,15 @@ async fn rejected_and_blocked_pairing_requests() {
     let e = client::connect(&other, &f.addr, Some("123456")).await.err().unwrap();
     assert_eq!(remote_code(&e), Some(ErrorCode::PairingRejected));
 }
+
+#[tokio::test]
+async fn scanning_finds_servers_without_pairing() {
+    let f = start().await;
+    let port: u16 = f.addr.rsplit(':').next().unwrap().parse().unwrap();
+    let networks = ["127.0.0.1".to_string(), "127.0.0.0/30".to_string()];
+    let found = usbnexus_core::scan::scan(&f.client, &networks, port).await;
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].name, "test-server");
+    assert_eq!(found[0].fingerprint, f.server.fingerprint());
+    assert!(f.client.trust.peers().is_empty() && f.server_trust.peers().is_empty(), "nothing is paired");
+}

@@ -486,3 +486,18 @@ gui-update-prereleases = Proposer aussi les versions de test
 gui-update-banner = USB Nexus { $version } est disponible.
 gui-badge-everyone = Tous
 gui-badge-computers = { $count } choisis
+
+## Other networks
+
+gui-networks-title = Autres réseaux
+gui-networks-body = Les ordinateurs du réseau de cet ordinateur sont trouvés tout seuls. Ajoutez les plages d’adresses d’autres réseaux joignables (par exemple derrière un routeur ou un pare-feu) pour y trouver aussi des ordinateurs.
+gui-networks-block = Plage d’adresses
+gui-networks-note = Par exemple 192.168.12.0/24 (1024 adresses au plus) ou une seule adresse. USB Nexus doit être joignable sur le port TCP 3241.
+gui-networks-scanned = Recherche aussi dans : { $networks }
+gui-networks-hint = Les ordinateurs d’autres réseaux (derrière un routeur) sont trouvés en ajoutant leur plage d’adresses dans Paramètres → Autres réseaux.
+err-invalid-network = Saisissez une plage d’adresses comme 192.168.12.0/24 (/22 au plus, 1024 adresses) ou une seule adresse IPv4.
+cmd-networks-about = Afficher ou définir les plages d’adresses parcourues en plus du réseau local.
+arg-blocks = Plages d’adresses à parcourir, p. ex. 192.168.12.0/24 (remplace la liste).
+arg-clear = Ne parcourir à nouveau que le réseau local.
+networks-none = Seul le réseau local est parcouru.
+networks-header = Autres réseaux parcourus :

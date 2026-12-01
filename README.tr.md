@@ -185,6 +185,13 @@ sudo usbnexus list ofis-pc                  # paylaşılan cihazları listeler
 sudo usbnexus attach ofis-pc 1-2            # cihazı bağlar; bağlantı koparsa kendisi yeniden bağlanır
 ```
 
+Ulaşılabilen başka ağlardaki (örneğin bir yönlendirici ya da güvenlik duvarı arkasındaki) bilgisayarlar
+mDNS ile bulunamaz; o ağların IP bloklarını Ayarlar → Diğer ağlar bölümüne ekleyin ya da:
+
+```sh
+sudo usbnexus networks 192.168.12.0/24     # bu bloğu da tara (en fazla /22); durdurmak için --clear
+```
+
 Bağlantı TLS 1.3 ile şifrelenir. İki taraf da birbirini eşleştirme sırasında kaydedilen sertifika
 parmak iziyle doğrular. Sunucunun IP adresi değişse bile istemci onu yerel ağda (mDNS) parmak izinden
 yeniden bulur.

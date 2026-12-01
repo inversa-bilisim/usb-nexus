@@ -123,6 +123,14 @@ async fn handshake(cfg: &ClientConfig, addr: &str) -> Result<Handshake> {
     Ok(Handshake { stream, addr, server_fp, server_name, binding, client_trusted, approval })
 }
 
+/// Who answers at `addr`: (name, certificate fingerprint). Nothing is
+/// paired or changed on either side; used to scan networks mDNS does not
+/// reach.
+pub async fn identify(cfg: &ClientConfig, addr: &str) -> Result<(String, String)> {
+    let h = handshake(cfg, addr).await?;
+    Ok((h.server_name, h.server_fp))
+}
+
 /// Records a freshly paired server, both ways: this computer may use its
 /// devices, and it may use this computer's devices.
 fn trust_server(cfg: &ClientConfig, name: &str, fingerprint: &str, addr: &str) -> Result<()> {

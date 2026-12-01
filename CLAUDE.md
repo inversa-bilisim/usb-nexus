@@ -132,6 +132,16 @@ node --check apps/desktop/ui/app.js apps/desktop/ui/web.js
 - Attachments can be paused (`set_attachment_paused`, `paused` in the
   saved attachment, `AttachState::Paused`; not attached at start-up).
 
+### Other networks (owner, 2026-12-01)
+- mDNS stays in one segment; `scan.rs` probes the address blocks in
+  config `networks` (`set_networks`, canonical CIDR or single IPv4, at
+  most /22) on `DEFAULT_PORT` with `client::identify` (TLS + Welcome, no
+  pairing), 256 in parallel, 1.5 s each, alongside mDNS in `discover`.
+  Paired computers found there get their `last_addr` updated. Real case:
+  a factory with 192.168.2.x and 192.168.12.x joined by OPNsense (12.x
+  without internet). UI: Settings → Other networks; CLI `usbnexus
+  networks [BLOCK... | --clear]`; `usbnexus discover` asks the service.
+
 ### Updates from GitHub (owner, 2026-11-30)
 - `update.rs`: daily check of the releases (`updates.auto_check`,
   `updates.prereleases`, started by `Daemon::check_updates_daily` in the

@@ -4,6 +4,63 @@ The section for a version tag becomes the text of its GitHub release
 (`release.yml` copies it into the draft). Keep the English part first and
 the Turkish part after the `---` line of each version.
 
+## 1.1.0
+
+Upgrading keeps shared devices, paired computers and settings.
+
+- **Computers have names you choose.** The Windows installer asks for this
+  computer's name (the Windows name is filled in and can be changed); it
+  can be changed later with the pencil next to the name on *This
+  computer*, in the web interface or with `usbnexus name`. Other computers
+  show this name, and the Windows (system) name next to the IP address.
+  A new name reaches paired computers the next time they connect, without
+  pairing again. Using a name that another computer already has is
+  allowed, with a warning. Computers still on 1.0.0 keep showing the old
+  names until they are updated too.
+- **The right address in the sidebar.** The address of the network card
+  is shown first; VPN and virtual adapters (WireGuard, OpenVPN, Hyper-V,
+  VirtualBox, Docker, ...) come last.
+- **Computers on the network:** the online state is next to the
+  computer's name and "Unpair" at the top; the pairing date moved under
+  "Details". A device this computer uses shows "Connected" next to its
+  name and a "Detach" button.
+- Settings are more compact.
+- **Linux (Fedora/RHEL/openSUSE): one package.** The desktop app, the
+  service and the command line tool are now a single `usbnexus` `.rpm`
+  (`sudo dnf install ./usbnexus-*.rpm`). The desktop package of 1.0.0
+  could not be installed with dnf ("nothing provides usbnexus >= 0.1.0");
+  the new package replaces both old ones and keeps the settings. Like the
+  `.deb`, it pulls in GTK and WebKitGTK.
+
+---
+
+Güncellemede paylaşılan cihazlar, eşleştirilmiş bilgisayarlar ve ayarlar
+korunur.
+
+- **Bilgisayarlara istediğiniz adı verebilirsiniz.** Windows kurulumu bu
+  bilgisayarın adını sorar (Windows adı hazır gelir, değiştirilebilir);
+  ad sonradan *Bu bilgisayar* sayfasında adın yanındaki kalemle, web
+  arayüzünden ya da `usbnexus name` ile değiştirilebilir. Diğer
+  bilgisayarlar bu adı, IP adresinin yanında da Windows (sistem) adını
+  gösterir. Yeni ad, eşleştirilmiş bilgisayarlara bir sonraki
+  bağlantıda, yeniden eşleştirmeden ulaşır. Başka bir bilgisayarın
+  kullandığı ad uyarıyla birlikte verilebilir. Hâlâ 1.0.0 kullanan
+  bilgisayarlar, onlar da güncellenene kadar eski adları gösterir.
+- **Sol menüde doğru adres.** Önce ağ kartının adresi gösterilir; VPN ve
+  sanal bağdaştırıcılar (WireGuard, OpenVPN, Hyper-V, VirtualBox, Docker
+  vb.) sona gider.
+- **Ağdaki bilgisayarlar:** çevrimiçi durumu bilgisayarın adının
+  yanında, "Eşleştirmeyi kaldır" üstte; eşleştirme tarihi "Ayrıntılar"
+  altına taşındı. Bu bilgisayarın kullandığı bir cihazın adının yanında
+  "Bağlı" yazar, sağda "Çıkar" düğmesi vardır.
+- Ayarlar sayfası daha derli toplu.
+- **Linux (Fedora/RHEL/openSUSE): tek paket.** Masaüstü uygulaması, hizmet
+  ve komut satırı aracı artık tek bir `usbnexus` `.rpm` paketi
+  (`sudo dnf install ./usbnexus-*.rpm`). 1.0.0'ın masaüstü paketi dnf ile
+  kurulamıyordu ("nothing provides usbnexus >= 0.1.0"); yeni paket iki
+  eski paketin yerini alır ve ayarları korur. `.deb` gibi GTK ve
+  WebKitGTK'yı da kurar.
+
 ## 1.0.0
 
 The first stable version. Upgrading keeps shared devices, paired computers

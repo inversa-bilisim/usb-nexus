@@ -4,9 +4,11 @@ The section for a version tag becomes the text of its GitHub release
 (`release.yml` copies it into the draft). Keep the English part first and
 the Turkish part after the `---` line of each version.
 
-## 1.1.0
+## 1.1.1
 
-Upgrading keeps shared devices, paired computers and settings.
+Upgrading keeps shared devices, paired computers and settings. (1.1.0
+was not published because its Windows installer could not be built;
+1.1.1 is the same version with that fixed.)
 
 - **Computers have names you choose.** The Windows installer asks for this
   computer's name (the Windows name is filled in and can be changed); it
@@ -35,7 +37,8 @@ Upgrading keeps shared devices, paired computers and settings.
 ---
 
 Güncellemede paylaşılan cihazlar, eşleştirilmiş bilgisayarlar ve ayarlar
-korunur.
+korunur. (1.1.0, Windows kurulumu derlenemediği için yayımlanmadı; 1.1.1
+aynı sürümün bu hatası giderilmiş hâlidir.)
 
 - **Bilgisayarlara istediğiniz adı verebilirsiniz.** Windows kurulumu bu
   bilgisayarın adını sorar (Windows adı hazır gelir, değiştirilebilir);

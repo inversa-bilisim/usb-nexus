@@ -382,6 +382,9 @@ node --check apps/desktop/ui/app.js apps/desktop/ui/web.js
   workflow can also be run with the `tag` input. Bump `Cargo.toml` and
   `tauri.conf.json` together. macOS is not built (owner, 2026-11-30).
 - 1.0.0 (2026-12-01): first stable version (owner: "tested everywhere").
+- 1.1.1 (2026-12-01): the `v1.1.0` tag exists but was never released (makensis
+  stopped on `${NSD_LimitText}`, which nsDialogs lacks); 1.1.1 is the same
+  version with `EM_LIMITTEXT`. Tags are not moved once pushed.
 
 ## Pending end-to-end tests (to run with real hardware)
 

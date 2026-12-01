@@ -117,7 +117,7 @@ target/debug/usbnexus-desktop
 |---|---|---|
 | Windows 10/11 | `USB Nexus_*_x64-setup.exe` | [packaging/windows](packaging/windows/README.tr.md): roller, web arayüzü ve pakete eklenen sürücüler kurulumda ayarlanır |
 | Debian 12+/Ubuntu 22.04+ | `USB.Nexus_*_amd64.deb` (tek paket: masaüstü uygulaması, hizmet ve komut satırı) | [packaging/linux](packaging/linux/README.tr.md) |
-| Fedora/RHEL/openSUSE | `usbnexus-*.rpm`, `USB Nexus-*.rpm` | [packaging/linux](packaging/linux/README.tr.md) |
+| Fedora/RHEL/openSUSE | `usbnexus-*.rpm` | [packaging/linux](packaging/linux/README.tr.md) |
 | macOS | `USB Nexus-*.pkg`, sürümlerde yok: bir Mac'te üretilir | [packaging/macos](packaging/macos/README.tr.md) |
 
 Bir `v*` sürüm etiketi gönderildiğinde `.github/workflows/release.yml` macOS dışında hepsini üretir ve taslak bir

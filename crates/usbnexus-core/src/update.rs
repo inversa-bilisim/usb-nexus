@@ -163,7 +163,7 @@ pub enum Installer {
     WindowsSetup,
     /// The Debian/Ubuntu package.
     Deb,
-    /// The RPM packages (Fedora, RHEL, openSUSE).
+    /// The RPM package (Fedora, RHEL, openSUSE).
     Rpm,
     /// Installed by hand, or no package for this system: only a notice.
     None,
@@ -199,11 +199,8 @@ pub fn pick(release: &Release, installer: Installer) -> Vec<Asset> {
     let wanted = |a: &Asset| match installer {
         Installer::WindowsSetup => a.name.ends_with("_x64-setup.exe"),
         Installer::Deb => a.name.ends_with("_amd64.deb"),
-        // The service package always; the desktop app's if it is installed.
-        Installer::Rpm => {
-            a.name.ends_with(".x86_64.rpm")
-                && (a.name.starts_with("usbnexus-") || Path::new("/usr/bin/usbnexus-desktop").exists())
-        }
+        // One package since 1.1 (1.0 and older had a second one for the app).
+        Installer::Rpm => a.name.ends_with(".x86_64.rpm") && a.name.starts_with("usbnexus-"),
         Installer::None => false,
     };
     release.assets.iter().filter(|a| wanted(a)).cloned().collect()
@@ -358,7 +355,12 @@ mod tests {
 
     #[test]
     fn packages_for_each_installer() {
-        let names = ["USB.Nexus_1.0.0_amd64.deb", "USB.Nexus_1.0.0_x64-setup.exe", "usbnexus-1.0.0-1.x86_64.rpm"];
+        let names = [
+            "USB.Nexus_1.0.0_amd64.deb",
+            "USB.Nexus_1.0.0_x64-setup.exe",
+            "usbnexus-1.0.0-1.x86_64.rpm",
+            "USB.Nexus-1.0.0-1.x86_64.rpm",
+        ];
         let release = Release {
             version: "1.0.0".into(),
             prerelease: false,
@@ -368,7 +370,7 @@ mod tests {
         let one = |i| pick(&release, i).into_iter().map(|a| a.name).collect::<Vec<_>>();
         assert_eq!(one(Installer::Deb), [names[0]]);
         assert_eq!(one(Installer::WindowsSetup), [names[1]]);
-        assert_eq!(one(Installer::Rpm)[0], names[2]);
+        assert_eq!(one(Installer::Rpm), [names[2]]);
         assert!(one(Installer::None).is_empty());
     }
 

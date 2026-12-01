@@ -113,7 +113,7 @@ target/debug/usbnexus-desktop
 |---|---|---|
 | Windows 10/11 | `USB Nexus_*_x64-setup.exe` | [packaging/windows](packaging/windows/README.md): roles, web interface and the bundled drivers are set up by the installer |
 | Debian 12+/Ubuntu 22.04+ | `USB.Nexus_*_amd64.deb` (one package: desktop app, service and CLI) | [packaging/linux](packaging/linux/README.md) |
-| Fedora/RHEL/openSUSE | `usbnexus-*.rpm`, `USB Nexus-*.rpm` | [packaging/linux](packaging/linux/README.md) |
+| Fedora/RHEL/openSUSE | `usbnexus-*.rpm` | [packaging/linux](packaging/linux/README.md) |
 | macOS | `USB Nexus-*.pkg`, not in the releases: build it on a Mac | [packaging/macos](packaging/macos/README.md) |
 
 Pushing a `v*` tag makes `.github/workflows/release.yml` build all of them except macOS and attach them to a

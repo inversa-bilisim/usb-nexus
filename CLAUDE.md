@@ -30,7 +30,7 @@ installers. The GitHub repository is `inversa-bilisim/usb-nexus` (moved from
 | `crates/usbnexus-i18n` | Fluent translations, `t!` macro, templates for the UIs |
 | `crates/usbnexus-cli` | `usbnexus` binary (CLI, daemon, Windows service) |
 | `apps/desktop` | Tauri 2 app; `ui/` is plain HTML/CSS/JS shared with the web UI (`web.js` = browser shim) |
-| `packaging/{linux,windows,macos}` | systemd/sysusers + deb/rpm scripts (one `.deb` from `linux/tauri.bundle.json`, two `.rpm`); NSIS hooks + VBoxUSB drivers; launchd + pkg |
+| `packaging/{linux,windows,macos}` | systemd/sysusers + deb/rpm scripts (one `.deb` from `linux/tauri.bundle.json`, one `.rpm` from `cargo generate-rpm`); NSIS hooks + VBoxUSB drivers; launchd + pkg |
 | `.github/workflows` | `ci.yml` (fmt, clippy -D warnings, tests on Linux/Windows), `release.yml` (packages on `v*` tags; no macOS since 0.1.2, owner 2026-11-30: runners rarely start, no Mac to test; `.pkg` by hand) |
 
 Windows client needs usbip-win2 ≥ 0.9.7.6 (`attach --once`); its installer is
@@ -141,6 +141,34 @@ node --check apps/desktop/ui/app.js apps/desktop/ui/web.js
   a factory with 192.168.2.x and 192.168.12.x joined by OPNsense (12.x
   without internet). UI: Settings → Other networks; CLI `usbnexus
   networks [BLOCK... | --clear]`; `usbnexus discover` asks the service.
+
+### Computer names (owner, 2026-12-01)
+- Each computer has a chosen name (config `name`, `name.rs`; default the
+  host name, at most 40 characters, any letters) and its host name
+  (`name::hostname()`: Windows `COMPUTERNAME`). Peers show the chosen
+  name; the host name is shown next to the IP address (UI hides it when
+  equal to the name). `Hello`/`Welcome` carry `hostname`, mDNS TXT carries
+  `name` and `host` (instance name `name (HOST)`, unique like host names);
+  `Peer::hostname`. Both trust stores update a paired peer's names on every
+  connection (`TrustStore::set_names`), so a rename reaches the others.
+  1.0 peers send no host name and do not update names they stored.
+- Rename: `Request::SetName` (`LocalName` shared by server, client and
+  mDNS re-announce, no restart), pencil on "This computer", `usbnexus
+  name [NEW]`. Duplicates are allowed; the rename dialog warns when a
+  paired or found computer already has the name. No local nicknames.
+- Windows installer: name field at the top of the role page (new exe's
+  hidden `saved-name FILE` gives the current name as UTF-16, else
+  `COMPUTERNAME`; "Next" disabled while empty), passed as `service
+  install --name-file` (UTF-16, like the password). Silent install keeps
+  the current name. Linux/macOS: no prompt, rename in the app.
+- The web certificate and its `.local` URL keep using the host name.
+- Address order (`netif.rs`): the sidebar showed the WireGuard address.
+  Addresses of an adapter with a gateway (Windows `GetAdaptersAddresses`)
+  or the default-route source come first, VPN/virtual adapters (by
+  type 53/131, name or description) last.
+- Paired-computer panel: "Online" next to the name, "Unpair" in the
+  header, pairing date under "Details"; an attached device shows
+  "Connected" next to its name and a "Detach" button.
 
 ### Updates from GitHub (owner, 2026-11-30)
 - `update.rs`: daily check of the releases (`updates.auto_check`,
@@ -279,7 +307,7 @@ node --check apps/desktop/ui/app.js apps/desktop/ui/web.js
   (`--hidden` argument starts in the tray; window `visible: false` until
   setup) behind the Settings card `startupCard()` (`autostart_get/set`,
   app only). The .deb depends on libayatana-appindicator3-1 (added by
-  Tauri); the RPM recommends libayatana-appindicator-gtk3.
+  Tauri); the RPM requires `libayatana-appindicator3.so.1()(64bit)`.
 
 ### Hotplug robustness (2026-09-27, after the first Windows hotplug test)
 - Symptom: after moving a shared stick to another port the client
@@ -326,9 +354,24 @@ node --check apps/desktop/ui/app.js apps/desktop/ui/web.js
 - `libc6 (>= 2.34)` is declared by hand (Tauri does not compute it): keep
   building on Ubuntu 22.04 (glibc 2.35), or raise it. Debian 11 is not
   supported (glibc 2.31, no WebKitGTK 4.1).
-- RPM stays two packages (`cargo generate-rpm` + Tauri). Merging it needs
-  care: RPM erases an obsoleted package after the new one's `%post`, so the
-  old `%preun` would disable the freshly started service.
+
+### One RPM (owner, 2026-12-01)
+- `cargo generate-rpm -p crates/usbnexus-cli` builds the only RPM, named
+  `usbnexus`, with the CLI, the service and the desktop files taken from
+  the .deb (`dpkg-deb -x ... target/rpm-root`, see release.yml); Tauri
+  builds the .deb only. It obsoletes `usb-nexus` (the 1.0 desktop RPM).
+- Why this name: RPM erases an obsoleted package after the new one's
+  `%post`; an obsoleted `usbnexus` would run its old `%preun` with `$1 = 0`
+  and stop/disable the service. As an upgrade of `usbnexus` it does not.
+  The 1.0 updater also only picks `usbnexus-*.rpm`. Checked in a Fedora 43
+  container with systemd: the 1.0 pair upgrades with the service running,
+  removal and fresh install work.
+- 1.0's desktop RPM could not be installed with dnf at all: Tauri wrote
+  `usbnexus >= 0.1.0` as one dependency name ("nothing provides").
+- `auto-req = "no"`: `ldd` lists every indirect library with the build
+  machine's sonames (libicuuc.so.70, ...), which Fedora lacks. Direct
+  dependencies are listed by hand (gtk3, webkit2gtk-4.1, ayatana
+  appindicator, glibc 2.34).
 
 ### Releases
 - `CHANGELOG.md` holds one section per version (English, `---`, Turkish);
@@ -352,7 +395,9 @@ node --check apps/desktop/ui/app.js apps/desktop/ui/web.js
 5. Windows installer (`setup.exe` built on Windows): service, drivers, Turkish texts.
 6. Desktop app on Windows.
 7. macOS: share a device without a macOS driver; `.pkg`, launchd, Turkish UI.
-8. `.rpm` on Fedora/openSUSE; systemd service actually starting (not verified in the container).
+8. `.rpm` on openSUSE, and the desktop app from the RPM on a real Fedora desktop
+   (2026-12-01: install, upgrade from the 1.0 pair and removal checked in a
+   Fedora 43 container with systemd).
 9. Release workflow with a test tag.
 10. Web UI with `web enable --lan` from another computer (e.g. Raspberry Pi server).
 11. Hotplug: unplug a shared/attached device and plug it into another port

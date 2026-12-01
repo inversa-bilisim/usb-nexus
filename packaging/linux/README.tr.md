@@ -26,16 +26,15 @@ kurulduğunda ayarlar, anahtarlar ve eşleşmiş bilgisayarlar korunur. Bunları
 Paket GTK ve WebKitGTK'yı da kurar. Yalnızca hizmeti çalıştıracak ekransız bir sunucuda ikiliyi ve
 hizmeti elle kurun ([Elle kurulum](#elle-kurulum-paketsiz)).
 
-**Fedora/RHEL/openSUSE: iki paket**, birlikte kurulur:
-
-| Paket | İçerik |
-|---|---|
-| `usbnexus` | `/usr/bin/usbnexus`, systemd hizmeti, `usbnexus` grubu. Ekransız sunucular için tek başına yeterli. |
-| `usb-nexus` | Masaüstü uygulaması (`usbnexus-desktop`); `usbnexus` paketine bağımlıdır. |
+**Fedora/RHEL/openSUSE: tek paket** (`usbnexus`); hizmet, komut satırı aracı ve masaüstü
+uygulaması içindedir:
 
 ```sh
-sudo dnf install ./usbnexus-*.rpm ./USB*.rpm
+sudo dnf install ./usbnexus-*.rpm
 ```
+
+1.0.0'a kadar iki RPM vardı (`usbnexus` ve `usb-nexus`); tek paket ikisinin yerini alır, ayarlar,
+anahtarlar ve eşleşmiş bilgisayarlar korunur. `.deb` gibi GTK ve WebKitGTK'yı da kurar.
 
 İki biçimde de kurulum hizmeti etkinleştirip başlatır.
 
@@ -56,10 +55,14 @@ cargo install cargo-generate-rpm --locked
 cargo install tauri-cli --version "^2" --locked
 
 cargo build --release -p usbnexus-cli                # önce: .deb bu ikiliyi içine alır
-cargo generate-rpm -p crates/usbnexus-cli            # target/generate-rpm/usbnexus-*.rpm
 (cd apps/desktop/src-tauri && cargo tauri build --config ../../../packaging/linux/tauri.bundle.json)
-                                                     # target/release/bundle/{deb,rpm}/
+                                                     # target/release/bundle/deb/
+rm -rf target/rpm-root && dpkg-deb -x target/release/bundle/deb/*.deb target/rpm-root
+cargo generate-rpm -p crates/usbnexus-cli            # target/generate-rpm/usbnexus-*.rpm
 ```
+
+`.rpm`, masaüstü uygulamasının dosyalarını açılmış `.deb`'den alır
+(`crates/usbnexus-cli/Cargo.toml` içindeki `[package.metadata.generate-rpm]`).
 
 Tek `.deb` `tauri.bundle.json` içinde tanımlıdır (`deb.files`, kurulum betikleri `debian/`
 klasöründen). Sürüm iş akışı gibi Ubuntu 22.04'te derleyin: daha yeni bir sistemde derlenen paket,

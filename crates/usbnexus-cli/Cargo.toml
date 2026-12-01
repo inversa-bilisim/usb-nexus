@@ -31,25 +31,56 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 windows-service = "0.8"
 
-# `cargo generate-rpm -p crates/usbnexus-cli` (after the release build)
+# The single RPM (service, command line tool and desktop app), built by
+# `cargo generate-rpm -p crates/usbnexus-cli` after the release build of the
+# CLI and the .deb, whose files are unpacked into target/rpm-root first
+# (`dpkg-deb -x target/release/bundle/deb/*.deb target/rpm-root`; see
+# packaging/linux/README.md).
+#
+# It keeps the name of the service package (`usbnexus`) and obsoletes the
+# desktop package of 1.0 and older (`usb-nexus`): upgrading from the pair is
+# then an upgrade of `usbnexus`, whose old scripts leave the service running
+# (an obsoleted `usbnexus` would stop and disable it after the new %post),
+# and the updater of 1.0 picks this file (it takes `usbnexus-*.rpm`).
 [package.metadata.generate-rpm]
 name = "usbnexus"
-summary = "Secure USB over IP: command line tool and service"
+summary = "Secure USB over IP: service, command line tool and desktop app"
 license = "GPL-3.0-or-later"
 post_install_script = "../../packaging/linux/rpm/post.sh"
 pre_uninstall_script = "../../packaging/linux/rpm/preun.sh"
 post_uninstall_script = "../../packaging/linux/rpm/postun.sh"
+# `ldd` would list every library the app's libraries pull in, with the
+# version numbers of the build machine (e.g. libicuuc.so.70), which other
+# distributions do not have: the direct ones are listed by hand below.
+auto-req = "no"
 assets = [
     { source = "target/release/usbnexus", dest = "/usr/bin/usbnexus", mode = "755" },
     { source = "../../packaging/linux/usbnexus.service", dest = "/usr/lib/systemd/system/usbnexus.service", mode = "644" },
     { source = "../../packaging/linux/usbnexus.sysusers", dest = "/usr/lib/sysusers.d/usbnexus.conf", mode = "644" },
     { source = "../../LICENSE", dest = "/usr/share/licenses/usbnexus/LICENSE", mode = "644", doc = true },
+    # The desktop app, as Tauri put it into the .deb.
+    { source = "../../target/rpm-root/usr/bin/usbnexus-desktop", dest = "/usr/bin/usbnexus-desktop", mode = "755" },
+    { source = "../../target/rpm-root/usr/share/applications/USB Nexus.desktop", dest = "/usr/share/applications/USB Nexus.desktop", mode = "644" },
+    { source = "../../target/rpm-root/usr/share/icons/hicolor/*/apps/usbnexus-desktop.png", dest = "/usr/share/icons/hicolor/", mode = "644" },
+    { source = "../../target/rpm-root/usr/lib/USB Nexus/gstreamer-1.0/*", dest = "/usr/lib/USB Nexus/gstreamer-1.0/", mode = "755" },
 ]
 
 [package.metadata.generate-rpm.requires]
 systemd = "*"
 # setfacl: "usbnexus allow-user" lets a user in at once, without a new login.
 acl = "*"
+# Built on Ubuntu 22.04 (glibc 2.35), like the .deb's libc6 (>= 2.34).
+"libc.so.6(GLIBC_2.34)(64bit)" = "*"
+# The desktop app, as Tauri's own RPM declared it. The tray icon library is
+# loaded at run time (Fedora: libayatana-appindicator-gtk3, openSUSE:
+# libayatana-appindicator3-1).
+"libgtk-3.so.0()(64bit)" = "*"
+"libwebkit2gtk-4.1.so.0()(64bit)" = "*"
+"libayatana-appindicator3.so.1()(64bit)" = "*"
+
+# The desktop app's package of 1.0 and older.
+[package.metadata.generate-rpm.obsoletes]
+usb-nexus = "*"
 
 # Fedora/RHEL keep the usbip-host and vhci-hcd kernel modules here; dnf
 # installs weak dependencies by default (openSUSE has no such package and

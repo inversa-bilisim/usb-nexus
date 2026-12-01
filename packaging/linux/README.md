@@ -26,16 +26,15 @@ given `--auto-deconfigure`.
 The package also pulls in GTK and WebKitGTK. On a headless server that should run only the service,
 install the binary and the service by hand instead (see [Manual installation](#manual-installation-without-packages)).
 
-**Fedora/RHEL/openSUSE: two packages**, installed together:
-
-| Package | Contents |
-|---|---|
-| `usbnexus` | `/usr/bin/usbnexus`, the systemd service, the `usbnexus` group. Enough on its own for headless servers. |
-| `usb-nexus` | Desktop app (`usbnexus-desktop`); depends on `usbnexus`. |
+**Fedora/RHEL/openSUSE: one package** (`usbnexus`) with the service, the command line tool and the
+desktop app:
 
 ```sh
-sudo dnf install ./usbnexus-*.rpm ./USB*.rpm
+sudo dnf install ./usbnexus-*.rpm
 ```
+
+Up to 1.0.0 there were two RPMs (`usbnexus` and `usb-nexus`); the single package replaces both and
+keeps the settings, keys and paired computers. Like the `.deb`, it pulls in GTK and WebKitGTK.
 
 With either format, installing enables and starts the service.
 
@@ -56,10 +55,14 @@ cargo install cargo-generate-rpm --locked
 cargo install tauri-cli --version "^2" --locked
 
 cargo build --release -p usbnexus-cli                # first: the .deb takes this binary in
-cargo generate-rpm -p crates/usbnexus-cli            # target/generate-rpm/usbnexus-*.rpm
 (cd apps/desktop/src-tauri && cargo tauri build --config ../../../packaging/linux/tauri.bundle.json)
-                                                     # target/release/bundle/{deb,rpm}/
+                                                     # target/release/bundle/deb/
+rm -rf target/rpm-root && dpkg-deb -x target/release/bundle/deb/*.deb target/rpm-root
+cargo generate-rpm -p crates/usbnexus-cli            # target/generate-rpm/usbnexus-*.rpm
 ```
+
+The `.rpm` takes the desktop app's files from the unpacked `.deb` (see
+`[package.metadata.generate-rpm]` in `crates/usbnexus-cli/Cargo.toml`).
 
 The single `.deb` is described in `tauri.bundle.json` (`deb.files`, maintainer scripts from
 `debian/`). Build it on Ubuntu 22.04 like the release workflow: a package built on a newer system
